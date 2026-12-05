@@ -6,10 +6,10 @@ A macOS menu bar app that shows what your Claude Code sessions are doing, so you
   🟡 waiting for your decision (colour set by `needsInputColor` in config, e.g. `"#FF2D92"`) · 🔴 error · 🔵 working · 🟢 done
 - **Popover**: every session from the last 72 h with name, project, account and a one-line summary of what it did.
 - **Board** (separate window): a Kanban with *W trakcie / Czeka na Ciebie / Zrobione / Błąd / Uśpione* columns; subagents are listed inside their parent's card, each with its own dot.
-  Finished sessions with no message for `dormantAfterHours` (default 6) move to the narrow *Uśpione* column and out of the popover; resuming one brings it back to *W trakcie*. Waiting sessions never go dormant.
+  Finished sessions with no message for `dormantAfterHours` (default 6) move to the narrow *Uśpione* column and out of the popover; resuming one brings it back to *W trakcie*. Waiting sessions never go dormant, except a job whose process ended more than `retentionHours` ago: it moves to *Uśpione* marked „Czekało na Ciebie”, without reminders.
   Activity time is the last message in the transcript, not the file dates Claude rewrites in the background.
 - **Notifications**: macOS banners, plus phone pushes through [ntfy](https://ntfy.sh) for "waiting" and "error" (and optionally "done"). A session still waiting is announced again every 5 minutes.
-- **Several Claude accounts**: every `~/.claude*` config dir is read; a session seen by two accounts (shared `projects/`) appears once.
+- **Several Claude accounts**: every `~/.claude*` config dir is read; a session seen by two accounts (shared `projects/`) appears once. Its name comes from the shared transcript (`/rename` title, agent name, AI title) unless it was renamed by hand, because the other account often has only a name made from the folder (`portfolio360-f9`).
 - **Claude Desktop** (Code tab) sessions are read too, from their post-turn summaries; the hook adds "working" and permission prompts.
 - Click a row in the popover to see its full text; the board always shows full text.
 

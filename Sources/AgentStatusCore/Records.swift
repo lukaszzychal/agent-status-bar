@@ -13,11 +13,43 @@ public struct LiveSessionRecord: Decodable, Equatable, Sendable {
     public var status: String?      // "busy" | "idle" | ...
     public var jobId: String?
     public var updatedAt: Double?   // epoch milliseconds
+    public var nameSource: String?  // "user" (renamed by the author) | "auto" | "derived" (from the folder) | nil
+    public var nameSince: Double?   // epoch milliseconds
+    public var spare: Bool?         // a pre-started process waiting to become a session, not a session yet
 
     public init(pid: Int? = nil, sessionId: String? = nil, cwd: String? = nil, kind: String? = nil, name: String? = nil,
-                status: String? = nil, jobId: String? = nil, updatedAt: Double? = nil) {
+                status: String? = nil, jobId: String? = nil, updatedAt: Double? = nil,
+                nameSource: String? = nil, nameSince: Double? = nil, spare: Bool? = nil) {
         self.pid = pid; self.sessionId = sessionId; self.cwd = cwd; self.kind = kind; self.name = name
         self.status = status; self.jobId = jobId; self.updatedAt = updatedAt
+        self.nameSource = nameSource; self.nameSince = nameSince; self.spare = spare
+    }
+}
+
+/// Title records Claude appends to a session transcript. The transcript lives in the shared
+/// `projects/` dir, so unlike the per-account process files it has the same title for every account.
+public struct TranscriptTitles: Equatable, Sendable {
+    public var custom: String?      // "custom-title": set by the author (/rename)
+    public var agentName: String?   // "agent-name"
+    public var ai: String?          // "ai-title": generated from the conversation
+
+    public init(custom: String? = nil, agentName: String? = nil, ai: String? = nil) {
+        self.custom = custom; self.agentName = agentName; self.ai = ai
+    }
+
+    /// Takes one transcript line; later lines overwrite earlier ones.
+    public mutating func apply(line: String) {
+        guard line.contains("-title\"") || line.contains("\"agent-name\""),
+              let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return }
+        func text(_ key: String) -> String? {
+            (obj[key] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        }
+        switch obj["type"] as? String {
+        case "custom-title": custom = text("customTitle") ?? custom
+        case "agent-name": agentName = text("agentName") ?? agentName
+        case "ai-title": ai = text("aiTitle") ?? ai
+        default: break
+        }
     }
 }
 

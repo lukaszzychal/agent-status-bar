@@ -15,7 +15,7 @@ struct AgentStatusApp: App {
         let config = AppConfig.load()
         let snap = ClaudeFilesReader(accounts: config.accounts).read()
         let sessions = SessionAssembler(retention: config.retentionHours * 3600)
-            .assemble(snap.accounts, hookEvents: snap.hookEvents, lastReplies: snap.lastReplies, lastActivity: snap.lastActivity, now: Date())
+            .assemble(snap.accounts, hookEvents: snap.hookEvents, lastReplies: snap.lastReplies, lastActivity: snap.lastActivity, titles: snap.titles, now: Date())
         print("accounts: " + config.accounts.map { "\($0.label)=\($0.dir)" }.joined(separator: ", "))
         for s in sessions {
             let lane = BoardLane.of(s, now: Date(), dormantAfter: (config.dormantAfterHours ?? 6) * 3600)

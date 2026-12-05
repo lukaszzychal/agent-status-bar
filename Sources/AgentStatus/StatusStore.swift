@@ -55,7 +55,7 @@ final class StatusStore: ObservableObject {
         queue.async { [weak self] in
             let snap = reader.read()
             let now = Date()
-            let sessions = assembler.assemble(snap.accounts, hookEvents: snap.hookEvents, lastReplies: snap.lastReplies, lastActivity: snap.lastActivity, now: now)
+            let sessions = assembler.assemble(snap.accounts, hookEvents: snap.hookEvents, lastReplies: snap.lastReplies, lastActivity: snap.lastActivity, titles: snap.titles, now: now)
             Task { @MainActor in self?.apply(sessions, now: now) }
         }
     }
