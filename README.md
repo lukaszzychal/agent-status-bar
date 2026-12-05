@@ -3,11 +3,13 @@
 A macOS menu bar app that shows what your Claude Code sessions are doing, so you can step away from the desk.
 
 - **Menu bar dot** with the most urgent state across all sessions; a number appears only when something needs you.
-  🟠 waiting for your decision · 🔴 error · 🔵 working · 🟢 done
+  🟡 waiting for your decision (colour set by `needsInputColor` in config, e.g. `"#FF2D92"`) · 🔴 error · 🔵 working · 🟢 done
 - **Popover**: every session from the last 72 h with name, project, account and a one-line summary of what it did.
 - **Board** (separate window): a Kanban with *W trakcie / Czeka na Ciebie / Zrobione / Błąd* columns; subagents are listed inside their parent's card, each with its own dot.
 - **Notifications**: macOS banners, plus phone pushes through [ntfy](https://ntfy.sh) for "waiting" and "error" (and optionally "done"). A session still waiting is announced again every 5 minutes.
 - **Several Claude accounts**: every `~/.claude*` config dir is read; a session seen by two accounts (shared `projects/`) appears once.
+- **Claude Desktop** (Code tab) sessions are read too, from their post-turn summaries; the hook adds "working" and permission prompts.
+- Click a row in the popover to see its full text; the board always shows full text.
 
 The UI is in Polish. Read-only: the app never writes into Claude's own files.
 
@@ -30,7 +32,7 @@ The topic is random and stored in `~/.config/agent-status-bar/config.json` (mode
 
 ### Why the hook
 
-Background sessions record "blocked" themselves. Interactive terminal sessions only record busy/idle, so a permission prompt there is invisible. `scripts/install-hooks.sh` adds a small hook (`Notification`, `UserPromptSubmit`, `PostToolUse`, `Stop`, `SessionEnd`) that writes `~/.agent-status/events/<session>.json`. It backs up `settings.json` first and is idempotent.
+Claude never records an open permission dialog: the job stays "working" and the process "busy". The hook catches it through `PermissionRequest`. `scripts/install-hooks.sh` adds a small hook (`PermissionRequest`, `Notification`, `UserPromptSubmit`, `PostToolUse(Failure)`, `PermissionDenied`, `Stop`, `SessionEnd`) that writes `~/.agent-status/events/<session>.json`. It backs up `settings.json` first and is idempotent.
 
 ## Data sources
 
@@ -40,7 +42,8 @@ Background sessions record "blocked" themselves. Interactive terminal sessions o
 | `<config>/jobs/<id>/state.json` | background jobs: working/blocked/done, detail, result |
 | `projects/<project>/<session>/subagents/*.meta.json` | subagents: type, description, finished |
 | `projects/<project>/<session>.jsonl` | last assistant message (summary for terminal sessions) |
-| `~/.agent-status/events/*.json` | permission prompts, from the hook |
+| `~/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json` | Claude Desktop sessions: title, status category, detail |
+| `~/.agent-status/events/*.json` | permission prompts and working/idle, from the hook |
 
 These are Claude Code internals and may change; every field is optional and unknown states fall back to "working".
 

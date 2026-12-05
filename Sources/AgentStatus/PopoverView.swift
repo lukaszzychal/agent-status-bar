@@ -7,26 +7,36 @@ struct PopoverView: View {
     @ObservedObject var store: StatusStore
     @Environment(\.openWindow) private var openWindow
     @State private var showPhone = false
+    @State private var listHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if !store.hookInstalled {
-                Label("Okienka z prośbą o zgodę nie są wykrywane. Uruchom scripts/install-hooks.sh.",
-                      systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                Label {
+                    Text("Okienka z prośbą o zgodę nie są wykrywane. Uruchom scripts/install-hooks.sh.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(SessionStatus.needsInput.color)
+                }
+                .font(.caption)
             }
             Divider()
             if store.sessions.isEmpty {
                 Text("Brak sesji z ostatnich \(Int(store.config.retentionHours)) godzin.")
                     .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
+                // A ScrollView inside a menu bar window has no height of its own and collapses,
+                // so measure the list and let it grow up to a limit before it scrolls.
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 12) {
                         ForEach(store.sessions) { SessionRow(session: $0) }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(GeometryReader { g in Color.clear.preference(key: ListHeightKey.self, value: g.size.height) })
                 }
-                .frame(maxHeight: 420)
+                .frame(height: min(max(listHeight, 40), 460))
+                .onPreferenceChange(ListHeightKey.self) { listHeight = $0 }
             }
             Divider()
             if showPhone { phonePanel }
@@ -94,17 +104,32 @@ struct PopoverView: View {
     }
 }
 
+private struct ListHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// Click a row to see its full text; hovering shows it as a tooltip too.
 struct SessionRow: View {
     let session: AgentSession
+    @State private var expanded = false
+
+    private var isLong: Bool { session.summary.count > 140 || session.name.count > 40 }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             StatusDot(status: session.status)
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.name).font(.callout.weight(.semibold)).lineLimit(1)
+                Text(session.name).font(.callout.weight(.semibold)).lineLimit(expanded ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
                 SessionMeta(session: session)
                 if !session.summary.isEmpty {
-                    Text(session.summary).font(.caption).lineLimit(2)
+                    Text(session.summary).font(.caption).lineLimit(expanded ? nil : 3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                }
+                if isLong {
+                    Text(expanded ? "Zwiń" : "Pokaż całość").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
                 }
                 if !session.subagents.isEmpty {
                     let running = session.subagents.filter { $0.status == .running }.count
@@ -113,8 +138,10 @@ struct SessionRow: View {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .onTapGesture { if isLong { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } } }
         .contextMenu { SessionContextMenu(session: session) }
-        .help("Prawy przycisk: kopiuj komendę wznowienia, otwórz w Terminalu")
+        .help(session.summary.isEmpty ? session.name : session.summary)
     }
 }

@@ -20,6 +20,8 @@ struct AppConfig: Codable {
     var reminderMinutes: Double? = 5
     var retentionHours: Double = 72
     var refreshSeconds: Double = 3
+    /// Optional so configs written by older versions still decode.
+    var needsInputColor: String?
 
     static let fileURL = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".config/agent-status-bar/config.json")
@@ -27,7 +29,14 @@ struct AppConfig: Codable {
     /// Loads the config, filling in what is missing (accounts, ntfy topic) and saving it back,
     /// so the author can edit one plain JSON file.
     static func load() -> AppConfig {
-        var config = (try? Data(contentsOf: fileURL)).flatMap { try? JSONDecoder().decode(AppConfig.self, from: $0) } ?? AppConfig()
+        let data = try? Data(contentsOf: fileURL)
+        let decoded = data.flatMap { try? JSONDecoder().decode(AppConfig.self, from: $0) }
+        if data != nil, decoded == nil {
+            // Never overwrite a file the author broke by hand: it holds the ntfy topic.
+            NSLog("config.json could not be read; using defaults without saving")
+            return AppConfig()
+        }
+        var config = decoded ?? AppConfig()
         var changed = false
         if config.accounts.isEmpty {
             config.accounts = detectAccounts()

@@ -75,12 +75,46 @@ public struct SubagentRecord: Decodable, Equatable, Sendable {
 /// Lets interactive sessions report "waiting for permission", which Claude Code does not store anywhere.
 public struct HookEventRecord: Decodable, Equatable, Sendable {
     public var sessionId: String?
-    public var event: String?       // "needs_input" | "clear"
+    public var event: String?       // "needs_input" | "working" | "idle" ("clear" in old hook versions)
     public var message: String?
     public var at: Double?          // epoch seconds
 
     public init(sessionId: String? = nil, event: String? = nil, message: String? = nil, at: Double? = nil) {
         self.sessionId = sessionId; self.event = event; self.message = message; self.at = at
+    }
+}
+
+/// Claude Desktop (Code tab): `~/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json`.
+/// The app writes a post-turn summary with its own status category after every turn.
+public struct DesktopSessionRecord: Decodable, Equatable, Sendable {
+    public var cliSessionId: String?
+    public var title: String?
+    public var cwd: String?
+    public var lastActivityAt: Double?   // epoch milliseconds
+    public var isArchived: Bool?
+    public var statusCategory: String?   // blocked | waiting | completed | review_ready | failed
+    public var statusDetail: String?
+
+    enum CodingKeys: String, CodingKey { case cliSessionId, title, cwd, lastActivityAt, isArchived, postTurnSummary }
+    enum SummaryKeys: String, CodingKey { case status_category, status_detail }
+
+    public init(cliSessionId: String? = nil, title: String? = nil, cwd: String? = nil, lastActivityAt: Double? = nil,
+                isArchived: Bool? = nil, statusCategory: String? = nil, statusDetail: String? = nil) {
+        self.cliSessionId = cliSessionId; self.title = title; self.cwd = cwd; self.lastActivityAt = lastActivityAt
+        self.isArchived = isArchived; self.statusCategory = statusCategory; self.statusDetail = statusDetail
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cliSessionId = try? c.decodeIfPresent(String.self, forKey: .cliSessionId)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        cwd = try? c.decodeIfPresent(String.self, forKey: .cwd)
+        lastActivityAt = try? c.decodeIfPresent(Double.self, forKey: .lastActivityAt)
+        isArchived = try? c.decodeIfPresent(Bool.self, forKey: .isArchived)
+        if let summary = try? c.nestedContainer(keyedBy: SummaryKeys.self, forKey: .postTurnSummary) {
+            statusCategory = try? summary.decodeIfPresent(String.self, forKey: .status_category)
+            statusDetail = try? summary.decodeIfPresent(String.self, forKey: .status_detail)
+        }
     }
 }
 
@@ -90,9 +124,10 @@ public struct AccountSnapshot: Sendable {
     public var live: [LiveSessionRecord]          // only processes that are still alive
     public var jobs: [JobRecord]
     public var subagents: [String: [SubagentRecord]]  // by session id
+    public var desktop: [DesktopSessionRecord]
 
     public init(account: String, live: [LiveSessionRecord] = [], jobs: [JobRecord] = [],
-                subagents: [String: [SubagentRecord]] = [:]) {
-        self.account = account; self.live = live; self.jobs = jobs; self.subagents = subagents
+                subagents: [String: [SubagentRecord]] = [:], desktop: [DesktopSessionRecord] = []) {
+        self.account = account; self.live = live; self.jobs = jobs; self.subagents = subagents; self.desktop = desktop
     }
 }

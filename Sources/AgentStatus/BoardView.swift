@@ -55,10 +55,10 @@ struct BoardCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(session.name).font(.callout.weight(.semibold)).lineLimit(2)
+            Text(session.name).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
             SessionMeta(session: session)
             if !session.summary.isEmpty {
-                Text(session.summary).font(.caption).lineLimit(5).textSelection(.enabled)
+                Text(session.summary).font(.caption).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             if !session.subagents.isEmpty {
                 SubagentList(subagents: session.subagents).padding(.top, 2)

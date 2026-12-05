@@ -66,6 +66,10 @@ struct MenuBarLabel: View {
             if let status {
                 NSColor(status.color).setFill()
                 circle.fill()
+                // A dark ring keeps the yellow dot readable on light and blue menu bars.
+                NSColor.black.withAlphaComponent(status == .needsInput ? 0.55 : 0.2).setStroke()
+                circle.lineWidth = 1
+                circle.stroke()
             } else {
                 NSColor.secondaryLabelColor.setStroke()
                 circle.lineWidth = 1.5
@@ -78,10 +82,25 @@ struct MenuBarLabel: View {
     }
 }
 
+/// Colours the author can change in config.json (`needsInputColor`, e.g. "#FF2D92").
+enum Palette {
+    static var needsInput = Color(hex: "#FFD60A")!   // yellow: the orange was hard to see on the menu bar
+}
+
+extension Color {
+    init?(hex: String) {
+        var text = hex.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("#") { text.removeFirst() }
+        guard text.count == 6, let value = UInt32(text, radix: 16) else { return nil }
+        self.init(.sRGB, red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255,
+                  blue: Double(value & 0xFF) / 255)
+    }
+}
+
 extension SessionStatus {
     var color: Color {
         switch self {
-        case .needsInput: return .orange
+        case .needsInput: return Palette.needsInput
         case .error: return .red
         case .running: return .blue
         case .done: return .green

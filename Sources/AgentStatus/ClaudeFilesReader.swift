@@ -32,7 +32,15 @@ struct ClaudeFilesReader: Sendable {
                 }
             }
         }
-        if !snaps.isEmpty { snaps[0].subagents = subagents }
+        let desktop = readDesktopSessions()
+        snaps.append(AccountSnapshot(account: "Desktop", subagents: subagents, desktop: desktop))
+        for record in desktop {
+            guard let id = record.cliSessionId, record.isArchived != true, subagents[id] == nil else { continue }
+            for dir in projectDirs {
+                let subDir = dir.appendingPathComponent(id).appendingPathComponent("subagents")
+                if fm.fileExists(atPath: subDir.path) { snaps[snaps.count - 1].subagents[id, default: []] += readSubagents(subDir) }
+            }
+        }
         return Snapshot(accounts: snaps, hookEvents: readHookEvents(), lastReplies: lastReplies)
     }
 
@@ -45,6 +53,20 @@ struct ClaudeFilesReader: Sendable {
         let jobs: [JobRecord] = ((try? fm.contentsOfDirectory(at: jobsDir, includingPropertiesForKeys: nil)) ?? [])
             .compactMap { decode(JobRecord.self, $0.appendingPathComponent("state.json")) }
         return AccountSnapshot(account: account.label, live: live, jobs: jobs)
+    }
+
+    /// Claude Desktop's Code tab: one `local_*.json` per session, two folder levels deep.
+    private func readDesktopSessions() -> [DesktopSessionRecord] {
+        let root = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Claude/claude-code-sessions")
+        guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return [] }
+        var records: [DesktopSessionRecord] = []
+        for case let url as URL in walker where walker.level <= 3 {
+            let name = url.lastPathComponent
+            if name.hasPrefix("local_"), name.hasSuffix(".json"), let record = decode(DesktopSessionRecord.self, url) {
+                records.append(record)
+            }
+        }
+        return records
     }
 
     private func readSubagents(_ dir: URL) -> [SubagentRecord] {

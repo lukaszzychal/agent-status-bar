@@ -121,4 +121,53 @@ final class SessionAssemblerTests: XCTestCase {
     func test_summary_isCutToLimit() {
         XCTAssertEqual(SessionAssembler.oneLine(String(repeating: "a", count: 10), limit: 5), "aaaa…")
     }
+
+    func test_desktopSession_usesPostTurnSummaryAndTitle() {
+        let snap = AccountSnapshot(account: "Desktop", desktop: [
+            DesktopSessionRecord(cliSessionId: "d1", title: "NotebookLM", cwd: "/u/P/X", lastActivityAt: ms(60),
+                                 statusCategory: "blocked", statusDetail: "Czeka na logowanie Google"),
+            DesktopSessionRecord(cliSessionId: "d2", title: "Stare", lastActivityAt: ms(60), isArchived: true, statusCategory: "completed"),
+        ])
+        let sessions = assembler.assemble([snap], now: now)
+        XCTAssertEqual(sessions.map(\.id), ["d1"])
+        XCTAssertEqual(sessions[0].name, "NotebookLM")
+        XCTAssertEqual(sessions[0].kind, .desktop)
+        XCTAssertEqual(sessions[0].status, .needsInput)
+        XCTAssertEqual(sessions[0].summary, "Czeka na logowanie Google")
+    }
+
+    func test_desktopSession_runsWhileHookSaysWorking_andWaitsOnPermission() {
+        let snap = AccountSnapshot(account: "Desktop", desktop: [
+            DesktopSessionRecord(cliSessionId: "d", lastActivityAt: ms(600), statusCategory: "completed")])
+        let working = [HookEventRecord(sessionId: "d", event: "working", at: now.timeIntervalSince1970 - 5)]
+        XCTAssertEqual(assembler.assemble([snap], hookEvents: working, now: now)[0].status, .running)
+        let asking = [HookEventRecord(sessionId: "d", event: "needs_input", message: "Zgoda: Bash", at: now.timeIntervalSince1970 - 5)]
+        XCTAssertEqual(assembler.assemble([snap], hookEvents: asking, now: now)[0].status, .needsInput)
+        let idle = [HookEventRecord(sessionId: "d", event: "idle", at: now.timeIntervalSince1970 - 5)]
+        XCTAssertEqual(assembler.assemble([snap], hookEvents: idle, now: now)[0].status, .done)
+    }
+
+    func test_desktopCategories_mapToColours() {
+        XCTAssertEqual(SessionAssembler.status(forDesktopCategory: "blocked"), .needsInput)
+        XCTAssertEqual(SessionAssembler.status(forDesktopCategory: "failed"), .error)
+        XCTAssertEqual(SessionAssembler.status(forDesktopCategory: "review_ready"), .done)
+        XCTAssertEqual(SessionAssembler.status(forDesktopCategory: "waiting"), .running)
+    }
+
+    func test_blockedJob_turnsRunning_whenProcessIsBusy() {
+        let snap = AccountSnapshot(account: "k", live: [LiveSessionRecord(pid: 1, sessionId: "s", status: "busy", updatedAt: ms(5))],
+                                   jobs: [JobRecord(state: "blocked", sessionId: "s", updatedAt: iso(1))])
+        XCTAssertEqual(assembler.assemble([snap], now: now)[0].status, .running)
+        let asking = [HookEventRecord(sessionId: "s", event: "needs_input", at: now.timeIntervalSince1970)]
+        XCTAssertEqual(assembler.assemble([snap], hookEvents: asking, now: now)[0].status, .needsInput)
+    }
+
+    func test_blockedJob_turnsRunning_whenHookReportsWorkAfterIt() {
+        let snap = AccountSnapshot(account: "k", live: [LiveSessionRecord(pid: 1, sessionId: "s", status: "idle", updatedAt: ms(5))],
+                                   jobs: [JobRecord(state: "blocked", sessionId: "s", updatedAt: iso(60))])
+        let later = [HookEventRecord(sessionId: "s", event: "working", at: now.timeIntervalSince1970 - 10)]
+        XCTAssertEqual(assembler.assemble([snap], hookEvents: later, now: now)[0].status, .running)
+        let earlier = [HookEventRecord(sessionId: "s", event: "working", at: now.timeIntervalSince1970 - 120)]
+        XCTAssertEqual(assembler.assemble([snap], hookEvents: earlier, now: now)[0].status, .needsInput)
+    }
 }

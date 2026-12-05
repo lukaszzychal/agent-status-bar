@@ -1,6 +1,7 @@
 import Foundation
 import AgentStatusCore
 import ServiceManagement
+import SwiftUI
 
 /// Polls the Claude files, keeps the merged session list and fires notifications on changes.
 @MainActor
@@ -8,6 +9,7 @@ final class StatusStore: ObservableObject {
     @Published private(set) var sessions: [AgentSession] = []
     @Published private(set) var lastRefresh: Date?
     @Published var phoneTestResult: String?
+    @Published private(set) var hookInstalled = false
 
     let config: AppConfig
     private let reader: ClaudeFilesReader
@@ -26,6 +28,7 @@ final class StatusStore: ObservableObject {
         assembler = SessionAssembler(retention: config.retentionHours * 3600)
         planner = AlertPlanner(reminderInterval: config.reminderMinutes.map { $0 * 60 })
         ntfy = NtfyPublisher(config: config.ntfy)
+        if let hex = config.needsInputColor, let color = Color(hex: hex) { Palette.needsInput = color }
         mac.requestPermission()
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: max(1, config.refreshSeconds), repeats: true) { [weak self] _ in
@@ -49,6 +52,8 @@ final class StatusStore: ObservableObject {
             ntfy.send(change)
         }
         if new != sessions { sessions = new }
+        let hook = isHookInstalled()
+        if hook != hookInstalled { hookInstalled = hook }
         lastRefresh = now
     }
 
@@ -60,7 +65,7 @@ final class StatusStore: ObservableObject {
     }
 
     /// Without our hook, permission prompts stay invisible (Claude keeps saying "working").
-    var hookInstalled: Bool {
+    private func isHookInstalled() -> Bool {
         let hook = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".agent-status/agent-status-hook.sh").path
         return config.accounts.contains { account in
             let settings = URL(fileURLWithPath: account.dir.expandingTilde).appendingPathComponent("settings.json")

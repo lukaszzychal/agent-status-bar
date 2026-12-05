@@ -33,6 +33,7 @@ public enum SessionStatus: String, Codable, CaseIterable, Sendable {
 public enum SessionKind: String, Codable, Sendable {
     case background
     case interactive
+    case desktop
 }
 
 public struct Subagent: Identifiable, Equatable, Sendable {

@@ -27,6 +27,10 @@ public struct SessionAssembler: Sendable {
                 guard let sid = live.sessionId else { continue }
                 parts[sid, default: Parts()].add(live: live, account: snap.account)
             }
+            for desk in snap.desktop where desk.isArchived != true {
+                guard let sid = desk.cliSessionId else { continue }
+                parts[sid, default: Parts()].add(desktop: desk, account: snap.account)
+            }
         }
         // Attach after all accounts are read: subagent files live in the shared projects dir,
         // so they may come from a different account than the session's process.
@@ -49,31 +53,50 @@ public struct SessionAssembler: Sendable {
     private func session(id: String, parts p: Parts, hook: HookEventRecord?, lastReply: String?, now: Date) -> AgentSession? {
         let isAlive = p.live != nil
         let updatedAt = [p.job.flatMap { Self.parseISO($0.updatedAt) },
-                         p.live?.updatedAt.map { Date(timeIntervalSince1970: $0 / 1000) }]
+                         p.live?.updatedAt.map { Date(timeIntervalSince1970: $0 / 1000) },
+                         p.desktop?.lastActivityAt.map { Date(timeIntervalSince1970: $0 / 1000) },
+                         p.desktop != nil ? hook?.at.map { Date(timeIntervalSince1970: $0) } : nil]
             .compactMap { $0 }.max() ?? .distantPast
+        // Claude Desktop keeps no process file we can read; its session counts as open while it is recent.
+        let canWait = isAlive || (p.desktop != nil && now.timeIntervalSince(updatedAt) <= retention)
 
         var status: SessionStatus
         var summary: String
         if let job = p.job {
             status = Self.status(forJobState: job.state)
             summary = (status == .done ? job.result : nil) ?? job.detail ?? ""
+            // The job file lags behind: after the author answers, it can still say "blocked" while the
+            // agent works again. A busy process (or a later "working" from our hook) wins; a real
+            // permission prompt is caught by the hook check below.
+            let processBusy = Self.status(forLiveStatus: p.live?.status) == .running
+            let hookWorkingLater = hook?.event == "working" && (hook?.at ?? 0) > (Self.parseISO(job.updatedAt)?.timeIntervalSince1970 ?? .infinity)
+            if status == .needsInput, isAlive, processBusy || hookWorkingLater {
+                status = .running
+            }
             if status == .running, !isAlive, now.timeIntervalSince(updatedAt) > staleAfter {
                 status = .error
                 summary = "Brak sygnału od \(Self.minutes(now.timeIntervalSince(updatedAt))) min. Proces mógł się zakończyć. " + summary
+            }
+        } else if p.live == nil, let desk = p.desktop {
+            status = Self.status(forDesktopCategory: desk.statusCategory)
+            summary = desk.statusDetail ?? lastReply ?? ""
+            // The post-turn summary describes the previous turn; our hook knows a new one has started.
+            if hook?.event == "working", let at = hook?.at, now.timeIntervalSince1970 - at < staleAfter {
+                status = .running
             }
         } else {
             status = Self.status(forLiveStatus: p.live?.status)
             summary = lastReply ?? ""
         }
-        // Only our hook can tell that an interactive session waits on a permission prompt.
-        if isAlive, hook?.event == "needs_input", status != .error {
+        // Only our hook can tell that a session waits on a permission prompt.
+        if canWait, hook?.event == "needs_input", status != .error {
             status = .needsInput
             summary = hook?.message ?? summary
         }
 
         if !isAlive, now.timeIntervalSince(updatedAt) > retention { return nil }
 
-        let cwd = p.job?.cwd ?? p.live?.cwd
+        let cwd = p.job?.cwd ?? p.live?.cwd ?? p.desktop?.cwd
         let subagents = p.subagents.values
             .map { r in
                 Subagent(id: r.id, type: r.agentType ?? "agent", description: r.description ?? "",
@@ -83,11 +106,11 @@ public struct SessionAssembler: Sendable {
 
         return AgentSession(
             id: id,
-            name: p.job?.name ?? p.live?.name ?? Self.projectName(cwd) ?? String(id.prefix(8)),
+            name: p.job?.name ?? p.live?.name ?? p.desktop?.title ?? Self.projectName(cwd) ?? String(id.prefix(8)),
             project: Self.projectName(cwd) ?? "",
             cwd: cwd,
             accounts: p.accounts.sorted(),
-            kind: (p.job != nil || p.live?.kind == "bg") ? .background : .interactive,
+            kind: (p.job != nil || p.live?.kind == "bg") ? .background : (p.live == nil && p.desktop != nil ? .desktop : .interactive),
             status: status,
             summary: Self.oneLine(summary),
             updatedAt: updatedAt,
@@ -101,6 +124,16 @@ public struct SessionAssembler: Sendable {
         case "done", "completed", "finished": return .done
         case "failed", "error", "crashed", "killed": return .error
         default: return .running
+        }
+    }
+
+    public static func status(forDesktopCategory category: String?) -> SessionStatus {
+        switch category?.lowercased() {
+        case "blocked": return .needsInput
+        case "failed": return .error
+        case "completed", "review_ready": return .done
+        case "waiting": return .running   // waits on its own background work, not on the author
+        default: return .done
         }
     }
 
@@ -152,6 +185,13 @@ public struct SessionAssembler: Sendable {
         var live: LiveSessionRecord?
         var accounts: Set<String> = []
         var subagents: [String: SubagentRecord] = [:]
+        var desktop: DesktopSessionRecord?
+
+        mutating func add(desktop new: DesktopSessionRecord, account: String) {
+            accounts.insert(account)
+            if let current = desktop, (current.lastActivityAt ?? 0) >= (new.lastActivityAt ?? 0) { return }
+            desktop = new
+        }
 
         mutating func add(job new: JobRecord, account: String) {
             accounts.insert(account)

@@ -7,7 +7,9 @@ struct StatusDot: View {
     var size: CGFloat = 9
 
     var body: some View {
-        Circle().fill(status.color).frame(width: size, height: size)
+        Circle().fill(status.color)
+            .overlay(Circle().strokeBorder(.black.opacity(status == .needsInput ? 0.45 : 0.15), lineWidth: 1))
+            .frame(width: size, height: size)
             .accessibilityLabel(status.label)
     }
 }
@@ -18,9 +20,19 @@ struct SessionMeta: View {
 
     var body: some View {
         let parts = [session.project, session.accounts.joined(separator: "+"),
-                     session.kind == .background ? "w tle" : "terminal", relative(session.updatedAt)]
+                     session.kind.label, relative(session.updatedAt)]
         Text(parts.filter { !$0.isEmpty }.joined(separator: " · "))
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+    }
+}
+
+extension SessionKind {
+    var label: String {
+        switch self {
+        case .background: return "w tle"
+        case .interactive: return "terminal"
+        case .desktop: return "Claude Desktop"
+        }
     }
 }
 
