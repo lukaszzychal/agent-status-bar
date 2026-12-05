@@ -53,6 +53,38 @@ struct MenuBarLabel: View {
     }
 
     /// Menu bar images are tinted monochrome unless they are non-template bitmaps.
+    /// Menu bar badge: "dot count" for each non-zero state (waiting, error, running), e.g. 🟡1 🔵2.
+    /// With nothing waiting or running it falls back to a single dot (green = all done).
+    static func badge(_ summary: MenuBarSummary) -> NSImage {
+        let groups: [(SessionStatus, Int)] = [(.needsInput, summary.waitingCount), (.error, summary.errorCount),
+                                              (.running, summary.runningCount)].filter { $0.1 > 0 }
+        guard !groups.isEmpty else { return dot(summary.status) }
+        let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .regular) + 1, weight: .medium)
+        let dotSize: CGFloat = 11, gap: CGFloat = 3, groupGap: CGFloat = 7, height: CGFloat = 18
+        let texts = groups.map { NSAttributedString(string: "\($0.1)", attributes: [.font: font]) }
+        let width = zip(groups, texts).reduce(CGFloat(0)) { $0 + dotSize + gap + ceil($1.1.size().width) } + groupGap * CGFloat(groups.count - 1)
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+            var x: CGFloat = 0
+            for ((status, count), text) in zip(groups, texts) {
+                let circle = NSBezierPath(ovalIn: NSRect(x: x + 0.5, y: (height - dotSize) / 2, width: dotSize - 1, height: dotSize - 1))
+                NSColor(status.color).setFill()
+                circle.fill()
+                NSColor.black.withAlphaComponent(status == .needsInput ? 0.55 : 0.2).setStroke()
+                circle.lineWidth = 1
+                circle.stroke()
+                x += dotSize + gap
+                // labelColor resolves when the bar draws, so the digits follow a light or dark menu bar.
+                let label = NSAttributedString(string: "\(count)", attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+                let size = label.size()
+                label.draw(at: NSPoint(x: x, y: (height - size.height) / 2))
+                x += ceil(text.size().width) + groupGap
+            }
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+
     static func dot(_ status: SessionStatus?) -> NSImage {
         let size = NSSize(width: 13, height: 13)
         let image = NSImage(size: size, flipped: false) { rect in

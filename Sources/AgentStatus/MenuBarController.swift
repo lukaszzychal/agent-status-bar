@@ -51,9 +51,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private func updateButton() {
         guard let button = item?.button else { return }
         let summary = store.summary
-        button.image = MenuBarLabel.dot(summary.status)
-        button.title = summary.attentionCount > 0 ? " \(summary.attentionCount)" : ""
-        let label = summary.status.map { "Agenci: \($0.label), wymaga uwagi: \(summary.attentionCount)" } ?? "Agenci: brak sesji"
+        button.image = MenuBarLabel.badge(summary)
+        button.title = ""
+        let label = "Agenci: czeka na Ciebie \(summary.waitingCount), błąd \(summary.errorCount), w trakcie \(summary.runningCount)"
         button.toolTip = label
         button.setAccessibilityLabel(label)
     }

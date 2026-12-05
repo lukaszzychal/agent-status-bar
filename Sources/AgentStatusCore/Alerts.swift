@@ -75,11 +75,15 @@ public struct MenuBarSummary: Equatable, Sendable {
     public let status: SessionStatus?
     /// Sessions that need the author (waiting or failed). The icon shows a number only when > 0.
     public let attentionCount: Int
+    public let waitingCount: Int
+    public let errorCount: Int
     public let runningCount: Int
 
     public init(_ sessions: [AgentSession]) {
         status = sessions.min { $0.status.urgency < $1.status.urgency }?.status
         attentionCount = sessions.filter { $0.status.needsAttention }.count
+        waitingCount = sessions.filter { $0.status == .needsInput }.count
+        errorCount = sessions.filter { $0.status == .error }.count
         runningCount = sessions.filter { $0.status == .running }.count
     }
 }

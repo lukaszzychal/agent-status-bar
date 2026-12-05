@@ -50,6 +50,8 @@ final class AlertPlannerTests: XCTestCase {
         XCTAssertEqual(summary.status, .needsInput)
         XCTAssertEqual(summary.attentionCount, 2)
         XCTAssertEqual(summary.runningCount, 1)
+        XCTAssertEqual(summary.waitingCount, 1)
+        XCTAssertEqual(summary.errorCount, 1)
         XCTAssertNil(MenuBarSummary([]).status)
     }
 

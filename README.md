@@ -2,7 +2,7 @@
 
 A macOS menu bar app that shows what your Claude Code sessions are doing, so you can step away from the desk.
 
-- **Menu bar dot** with the most urgent state across all sessions; a number appears only when something needs you.
+- **Menu bar counters**: a coloured dot and a number for each non-zero state, e.g. 🟡1 🔴1 🔵2; a single dot when nothing is waiting or running.
   🟡 waiting for your decision (colour set by `needsInputColor` in config, e.g. `"#FF2D92"`) · 🔴 error · 🔵 working · 🟢 done
 - **Popover**: every session from the last 72 h with name, project, account and a one-line summary of what it did.
 - **Board** (separate window): a Kanban with *W trakcie / Czeka na Ciebie / Zrobione / Błąd / Uśpione* columns; subagents are listed inside their parent's card, each with its own dot.
