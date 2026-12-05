@@ -54,6 +54,21 @@ public struct AlertPlanner: Sendable {
     }
 }
 
+/// Board columns. "Dormant" holds finished sessions nobody touched for a while, so "done"
+/// shows only recent results. Waiting and failed sessions never go dormant: they need the author.
+public enum BoardLane: String, CaseIterable, Sendable {
+    case running, needsInput, done, error, dormant
+
+    public static func of(_ session: AgentSession, now: Date, dormantAfter: TimeInterval) -> BoardLane {
+        switch session.status {
+        case .running: return .running
+        case .needsInput: return .needsInput
+        case .error: return .error
+        case .done: return now.timeIntervalSince(session.updatedAt) > dormantAfter ? .dormant : .done
+        }
+    }
+}
+
 /// What the menu bar icon shows.
 public struct MenuBarSummary: Equatable, Sendable {
     /// Most urgent status among the sessions, nil when there are none.

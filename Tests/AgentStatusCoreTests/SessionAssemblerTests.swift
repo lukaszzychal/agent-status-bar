@@ -170,4 +170,15 @@ final class SessionAssemblerTests: XCTestCase {
         let earlier = [HookEventRecord(sessionId: "s", event: "working", at: now.timeIntervalSince1970 - 120)]
         XCTAssertEqual(assembler.assemble([snap], hookEvents: earlier, now: now)[0].status, .needsInput)
     }
+
+    func test_transcriptActivity_isShownInsteadOfFileHeartbeat_butHeartbeatStillDetectsDeadJobs() {
+        let snap = AccountSnapshot(account: "k", jobs: [
+            JobRecord(state: "done", sessionId: "a", updatedAt: iso(1)),       // file rewritten a second ago
+            JobRecord(state: "working", sessionId: "b", updatedAt: iso(60)),   // still beating
+        ])
+        let activity = ["a": now.addingTimeInterval(-5 * 3600), "b": now.addingTimeInterval(-2 * 3600)]
+        let byId = Dictionary(uniqueKeysWithValues: assembler.assemble([snap], lastActivity: activity, now: now).map { ($0.id, $0) })
+        XCTAssertEqual(byId["a"]?.updatedAt, now.addingTimeInterval(-5 * 3600))
+        XCTAssertEqual(byId["b"]?.status, .running, "a quiet transcript is not a dead process")
+    }
 }

@@ -22,21 +22,26 @@ struct PopoverView: View {
                 .font(.caption)
             }
             Divider()
-            if store.sessions.isEmpty {
-                Text("Brak sesji z ostatnich \(Int(store.config.retentionHours)) godzin.")
+            if store.activeSessions.isEmpty {
+                Text("Nic się teraz nie dzieje.")
                     .font(.callout).foregroundStyle(.secondary).padding(.vertical, 12)
             } else {
                 // A ScrollView inside a menu bar window has no height of its own and collapses,
                 // so measure the list and let it grow up to a limit before it scrolls.
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        ForEach(store.sessions) { SessionRow(session: $0) }
+                        ForEach(store.activeSessions) { SessionRow(session: $0) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(GeometryReader { g in Color.clear.preference(key: ListHeightKey.self, value: g.size.height) })
                 }
                 .frame(height: min(max(listHeight, 40), 460))
                 .onPreferenceChange(ListHeightKey.self) { listHeight = $0 }
+            }
+            let dormant = store.sessions.count - store.activeSessions.count
+            if dormant > 0 {
+                Text("Uśpione (bez pracy od \(Int(store.dormantAfter / 3600)) h): \(dormant). Są na tablicy.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Divider()
             if showPhone { phonePanel }

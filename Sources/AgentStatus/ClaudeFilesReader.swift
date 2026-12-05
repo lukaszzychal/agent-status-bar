@@ -7,41 +7,39 @@ struct ClaudeFilesReader: Sendable {
     let hookEventsDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".agent-status/events")
     private var fm: FileManager { .default }
 
+    /// Transcripts are re-read only when their size or date changes; they can be many megabytes.
+    let transcripts = TranscriptCache()
+
     struct Snapshot {
         var accounts: [AccountSnapshot]
         var hookEvents: [HookEventRecord]
         var lastReplies: [String: String]
+        var lastActivity: [String: Date]
     }
 
     func read() -> Snapshot {
         var snaps = accounts.map(readAccount)
+        let desktop = readDesktopSessions().filter { $0.isArchived != true }
         // Both accounts share projects/, so look up each session's subagents and transcript once.
         let projectDirs = Set(accounts.map { URL(fileURLWithPath: $0.dir.expandingTilde).appendingPathComponent("projects").resolvingSymlinksInPath() })
             .flatMap { root in ((try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []) }
-        let ids = Set(snaps.flatMap { $0.live.compactMap(\.sessionId) + $0.jobs.compactMap(\.sessionId) })
+        let ids = Set(snaps.flatMap { $0.live.compactMap(\.sessionId) + $0.jobs.compactMap(\.sessionId) }
+                      + desktop.compactMap(\.cliSessionId))
         var subagents: [String: [SubagentRecord]] = [:]
         var lastReplies: [String: String] = [:]
-        let interactiveIds = Set(snaps.flatMap { $0.live.filter { $0.jobId == nil }.compactMap(\.sessionId) })
+        var lastActivity: [String: Date] = [:]
         for id in ids {
             for dir in projectDirs {
                 let subDir = dir.appendingPathComponent(id).appendingPathComponent("subagents")
                 if fm.fileExists(atPath: subDir.path) { subagents[id, default: []] += readSubagents(subDir) }
-                if interactiveIds.contains(id), lastReplies[id] == nil {
-                    let transcript = dir.appendingPathComponent(id + ".jsonl")
-                    if let reply = lastAssistantText(transcript) { lastReplies[id] = reply }
-                }
+                let transcript = dir.appendingPathComponent(id + ".jsonl")
+                guard lastActivity[id] == nil, let tail = transcripts.tail(of: transcript) else { continue }
+                lastActivity[id] = tail.lastActivity
+                if let reply = tail.lastReply { lastReplies[id] = reply }
             }
         }
-        let desktop = readDesktopSessions()
         snaps.append(AccountSnapshot(account: "Desktop", subagents: subagents, desktop: desktop))
-        for record in desktop {
-            guard let id = record.cliSessionId, record.isArchived != true, subagents[id] == nil else { continue }
-            for dir in projectDirs {
-                let subDir = dir.appendingPathComponent(id).appendingPathComponent("subagents")
-                if fm.fileExists(atPath: subDir.path) { snaps[snaps.count - 1].subagents[id, default: []] += readSubagents(subDir) }
-            }
-        }
-        return Snapshot(accounts: snaps, hookEvents: readHookEvents(), lastReplies: lastReplies)
+        return Snapshot(accounts: snaps, hookEvents: readHookEvents(), lastReplies: lastReplies, lastActivity: lastActivity)
     }
 
     private func readAccount(_ account: AccountConfig) -> AccountSnapshot {
@@ -81,25 +79,6 @@ struct ClaudeFilesReader: Sendable {
         jsonFiles(in: hookEventsDir).compactMap { decode(HookEventRecord.self, $0) }
     }
 
-    /// The last text the agent wrote in an interactive session: the "what was done" line.
-    /// Reads only the end of the transcript, which can be many megabytes.
-    private func lastAssistantText(_ url: URL) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
-        defer { try? handle.close() }
-        let size = (try? handle.seekToEnd()) ?? 0
-        try? handle.seek(toOffset: size > 262_144 ? size - 262_144 : 0)
-        guard let data = try? handle.readToEnd(), let text = String(data: data, encoding: .utf8) else { return nil }
-        for line in text.split(separator: "\n").reversed() {
-            guard line.contains("\"assistant\""),
-                  let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
-                  obj["type"] as? String == "assistant",
-                  let content = (obj["message"] as? [String: Any])?["content"] as? [[String: Any]] else { continue }
-            let texts = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
-            if let last = texts.last(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { return last }
-        }
-        return nil
-    }
-
     private func jsonFiles(in dir: URL) -> [URL] {
         ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }
     }
@@ -112,5 +91,51 @@ struct ClaudeFilesReader: Sendable {
     /// kill(pid, 0) checks existence without sending a signal; EPERM still means "exists".
     static func isAlive(_ pid: Int) -> Bool {
         kill(pid_t(pid), 0) == 0 || errno == EPERM
+    }
+}
+
+/// The end of a session transcript: when the last message happened and what the agent last said.
+final class TranscriptCache: @unchecked Sendable {
+    struct Tail {
+        var lastActivity: Date?
+        var lastReply: String?
+    }
+
+    private var cache: [String: (stamp: String, tail: Tail)] = [:]
+    private let lock = NSLock()
+
+    func tail(of url: URL) -> Tail? {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return nil }
+        let stamp = "\((attrs[.size] as? Int) ?? 0)-\((attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+        lock.lock(); defer { lock.unlock() }
+        if let hit = cache[url.path], hit.stamp == stamp { return hit.tail }
+        let tail = Self.read(url)
+        cache[url.path] = (stamp, tail)
+        return tail
+    }
+
+    /// Reads only the last 256 KB and walks lines backwards.
+    private static func read(_ url: URL) -> Tail {
+        var result = Tail()
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return result }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        try? handle.seek(toOffset: size > 262_144 ? size - 262_144 : 0)
+        guard let data = try? handle.readToEnd(), let text = String(data: data, encoding: .utf8) else { return result }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        for line in text.split(separator: "\n").reversed() {
+            guard line.contains("\"user\"") || line.contains("\"assistant\""),
+                  let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
+                  let type = obj["type"] as? String, type == "user" || type == "assistant" else { continue }
+            if result.lastActivity == nil, let ts = obj["timestamp"] as? String { result.lastActivity = iso.date(from: ts) }
+            if result.lastReply == nil, type == "assistant",
+               let content = (obj["message"] as? [String: Any])?["content"] as? [[String: Any]] {
+                let texts = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
+                result.lastReply = texts.last { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            }
+            if result.lastActivity != nil, result.lastReply != nil { break }
+        }
+        return result
     }
 }

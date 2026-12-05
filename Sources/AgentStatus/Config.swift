@@ -21,6 +21,8 @@ struct AppConfig: Codable {
     var retentionHours: Double = 72
     var refreshSeconds: Double = 3
     /// Optional so configs written by older versions still decode.
+    var dormantAfterHours: Double?
+    /// Optional so configs written by older versions still decode.
     var needsInputColor: String?
 
     static let fileURL = FileManager.default.homeDirectoryForCurrentUser

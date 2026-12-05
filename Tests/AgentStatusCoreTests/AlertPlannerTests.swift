@@ -52,4 +52,16 @@ final class AlertPlannerTests: XCTestCase {
         XCTAssertEqual(summary.runningCount, 1)
         XCTAssertNil(MenuBarSummary([]).status)
     }
+
+    func test_boardLane_movesOldDoneSessionsToDormant_butNeverWaitingOnes() {
+        func aged(_ status: SessionStatus, hours: Double) -> AgentSession {
+            AgentSession(id: "x", name: "x", project: "p", cwd: nil, accounts: [], kind: .background, status: status,
+                         summary: "", updatedAt: t0.addingTimeInterval(-hours * 3600), subagents: [])
+        }
+        let six = 6.0 * 3600
+        XCTAssertEqual(BoardLane.of(aged(.done, hours: 2), now: t0, dormantAfter: six), .done)
+        XCTAssertEqual(BoardLane.of(aged(.done, hours: 7), now: t0, dormantAfter: six), .dormant)
+        XCTAssertEqual(BoardLane.of(aged(.needsInput, hours: 48), now: t0, dormantAfter: six), .needsInput)
+        XCTAssertEqual(BoardLane.of(aged(.running, hours: 48), now: t0, dormantAfter: six), .running)
+    }
 }

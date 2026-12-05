@@ -22,6 +22,20 @@ final class StatusStore: ObservableObject {
 
     var summary: MenuBarSummary { MenuBarSummary(sessions) }
 
+    /// Finished sessions idle longer than this sleep in their own column (config: dormantAfterHours).
+    var dormantAfter: TimeInterval { (config.dormantAfterHours ?? 6) * 3600 }
+
+    func lane(of session: AgentSession) -> BoardLane {
+        BoardLane.of(session, now: lastRefresh ?? Date(), dormantAfter: dormantAfter)
+    }
+
+    func sessions(in lane: BoardLane) -> [AgentSession] {
+        let list = sessions.filter { self.lane(of: $0) == lane }
+        return lane == .dormant ? list.sorted { $0.updatedAt > $1.updatedAt } : list
+    }
+
+    var activeSessions: [AgentSession] { sessions.filter { lane(of: $0) != .dormant } }
+
     init(config: AppConfig = .load()) {
         self.config = config
         reader = ClaudeFilesReader(accounts: config.accounts)
@@ -41,7 +55,7 @@ final class StatusStore: ObservableObject {
         queue.async { [weak self] in
             let snap = reader.read()
             let now = Date()
-            let sessions = assembler.assemble(snap.accounts, hookEvents: snap.hookEvents, lastReplies: snap.lastReplies, now: now)
+            let sessions = assembler.assemble(snap.accounts, hookEvents: snap.hookEvents, lastReplies: snap.lastReplies, lastActivity: snap.lastActivity, now: now)
             Task { @MainActor in self?.apply(sessions, now: now) }
         }
     }

@@ -16,7 +16,8 @@ public struct SessionAssembler: Sendable {
     }
 
     public func assemble(_ snapshots: [AccountSnapshot], hookEvents: [HookEventRecord] = [],
-                         lastReplies: [String: String] = [:], now: Date) -> [AgentSession] {
+                         lastReplies: [String: String] = [:], lastActivity: [String: Date] = [:],
+                         now: Date) -> [AgentSession] {
         var parts: [String: Parts] = [:]
         for snap in snapshots {
             for job in snap.jobs {
@@ -43,22 +44,27 @@ public struct SessionAssembler: Sendable {
                                uniquingKeysWith: { a, b in (a.at ?? 0) >= (b.at ?? 0) ? a : b })
 
         return parts.compactMap { sid, p in
-            session(id: sid, parts: p, hook: hooks[sid], lastReply: lastReplies[sid], now: now)
+            session(id: sid, parts: p, hook: hooks[sid], lastReply: lastReplies[sid], activity: lastActivity[sid], now: now)
         }
         .sorted {
             $0.status.urgency != $1.status.urgency ? $0.status.urgency < $1.status.urgency : $0.updatedAt > $1.updatedAt
         }
     }
 
-    private func session(id: String, parts p: Parts, hook: HookEventRecord?, lastReply: String?, now: Date) -> AgentSession? {
+    private func session(id: String, parts p: Parts, hook: HookEventRecord?, lastReply: String?, activity: Date?,
+                         now: Date) -> AgentSession? {
         let isAlive = p.live != nil
-        let updatedAt = [p.job.flatMap { Self.parseISO($0.updatedAt) },
+        // Heartbeat: when any file last changed. Claude rewrites job files without real activity,
+        // so this is only good for "is the process still there", not for "when did work happen".
+        let heartbeat = [p.job.flatMap { Self.parseISO($0.updatedAt) },
                          p.live?.updatedAt.map { Date(timeIntervalSince1970: $0 / 1000) },
                          p.desktop?.lastActivityAt.map { Date(timeIntervalSince1970: $0 / 1000) },
                          p.desktop != nil ? hook?.at.map { Date(timeIntervalSince1970: $0) } : nil]
             .compactMap { $0 }.max() ?? .distantPast
         // Claude Desktop keeps no process file we can read; its session counts as open while it is recent.
-        let canWait = isAlive || (p.desktop != nil && now.timeIntervalSince(updatedAt) <= retention)
+        let canWait = isAlive || (p.desktop != nil && now.timeIntervalSince(heartbeat) <= retention)
+        // Last real message in the transcript; falls back to the heartbeat when there is none.
+        let updatedAt = activity ?? heartbeat
 
         var status: SessionStatus
         var summary: String
@@ -73,9 +79,9 @@ public struct SessionAssembler: Sendable {
             if status == .needsInput, isAlive, processBusy || hookWorkingLater {
                 status = .running
             }
-            if status == .running, !isAlive, now.timeIntervalSince(updatedAt) > staleAfter {
+            if status == .running, !isAlive, now.timeIntervalSince(heartbeat) > staleAfter {
                 status = .error
-                summary = "Brak sygnału od \(Self.minutes(now.timeIntervalSince(updatedAt))) min. Proces mógł się zakończyć. " + summary
+                summary = "Brak sygnału od \(Self.minutes(now.timeIntervalSince(heartbeat))) min. Proces mógł się zakończyć. " + summary
             }
         } else if p.live == nil, let desk = p.desktop {
             status = Self.status(forDesktopCategory: desk.statusCategory)
