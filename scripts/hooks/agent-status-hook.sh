@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Claude Code hook. Claude does not store "waiting for your permission" for interactive sessions,
 # so this writes it to ~/.agent-status/events/<session_id>.json for the menu bar app.
-#   Notification (permission prompt)            -> needs_input
-#   UserPromptSubmit, PostToolUse, Stop, SessionEnd -> clear
+#   PermissionRequest, Notification (permission prompt) -> needs_input
+#   UserPromptSubmit, PostToolUse(Failure), PermissionDenied, Stop -> clear
+#   SessionEnd -> remove the file
+# Prints nothing, so it never answers a permission request on the author's behalf.
 # Must never block or fail Claude: every error is swallowed and the exit code is always 0.
 export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 dir="$HOME/.agent-status/events"
@@ -13,7 +15,12 @@ sid="$(jq -r '.session_id // empty' <<<"$input" 2>/dev/null)"
 evt="$(jq -r '.hook_event_name // empty' <<<"$input" 2>/dev/null)"
 [[ -z "$sid" || "$sid" == *[!A-Za-z0-9-]* ]] && exit 0   # the id becomes a file name
 
+msg="$(jq -r '.message // empty' <<<"$input" 2>/dev/null)"
 case "$evt" in
+  PermissionRequest)
+    kind="needs_input"
+    msg="Zgoda: $(jq -r '[.tool_name, (.tool_input | (.command // .file_path // .url // .description // empty))]
+                         | map(select(. != null)) | join(": ") | .[0:160]' <<<"$input" 2>/dev/null)" ;;
   Notification) kind="needs_input" ;;
   SessionEnd)   rm -f "$dir/$sid.json"; exit 0 ;;
   *)            kind="clear" ;;
@@ -21,7 +28,7 @@ esac
 
 mkdir -p "$dir"
 tmp="$(mktemp "$dir/.tmp.XXXXXX")" || exit 0
-jq -n --arg s "$sid" --arg e "$kind" --arg m "$(jq -r '.message // empty' <<<"$input")" \
+jq -n --arg s "$sid" --arg e "$kind" --arg m "$msg" \
   '{sessionId: $s, event: $e, message: $m, at: now}' >"$tmp" 2>/dev/null && mv -f "$tmp" "$dir/$sid.json"
 rm -f "$tmp"
 exit 0

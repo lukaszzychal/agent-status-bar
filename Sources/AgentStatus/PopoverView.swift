@@ -11,6 +11,11 @@ struct PopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            if !store.hookInstalled {
+                Label("Okienka z prośbą o zgodę nie są wykrywane. Uruchom scripts/install-hooks.sh.",
+                      systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(.orange)
+            }
             Divider()
             if store.sessions.isEmpty {
                 Text("Brak sesji z ostatnich \(Int(store.config.retentionHours)) godzin.")

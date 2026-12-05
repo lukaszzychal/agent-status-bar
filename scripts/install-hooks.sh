@@ -26,7 +26,7 @@ jq --arg cmd "$target" --argjson remove "$remove" '
   def strip: map(select(ours | not));
   def entry($matcher): {hooks: [{type: "command", command: $cmd, timeout: 5}]} + (if $matcher then {matcher: $matcher} else {} end);
   .hooks = (.hooks // {})
-  | reduce ("Notification", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd") as $e (.;
+  | reduce ("PermissionRequest", "Notification", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "Stop", "SessionEnd") as $e (.;
       .hooks[$e] = ((.hooks[$e] // []) | strip)
       | if $remove then . else
           .hooks[$e] += [entry(if $e == "Notification" then "permission_prompt|elicitation_dialog" else null end)]

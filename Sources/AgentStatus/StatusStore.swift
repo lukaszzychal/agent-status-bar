@@ -59,6 +59,15 @@ final class StatusStore: ObservableObject {
         }
     }
 
+    /// Without our hook, permission prompts stay invisible (Claude keeps saying "working").
+    var hookInstalled: Bool {
+        let hook = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".agent-status/agent-status-hook.sh").path
+        return config.accounts.contains { account in
+            let settings = URL(fileURLWithPath: account.dir.expandingTilde).appendingPathComponent("settings.json")
+            return (try? String(contentsOf: settings, encoding: .utf8))?.contains(hook) == true
+        }
+    }
+
     var ntfySubscribeURL: String { "\(config.ntfy.server)/\(config.ntfy.topic)" }
 
     // MARK: Start at login (needs the .app bundle in ~/Applications)
