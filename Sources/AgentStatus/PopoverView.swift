@@ -6,6 +6,7 @@ import AgentStatusCore
 struct PopoverView: View {
     @ObservedObject var store: StatusStore
     var openBoard: () -> Void = {}
+    var openReminders: () -> Void = {}
     @State private var showPhone = false
     @State private var listHeight: CGFloat = 0
 
@@ -85,6 +86,7 @@ struct PopoverView: View {
                 Button("Wyślij test") { store.sendPhoneTest() }.controlSize(.small)
                 if let result = store.phoneTestResult { Text(result).font(.caption).foregroundStyle(.secondary) }
             }
+            Button("Przypomnienia i cisza nocna…") { openReminders() }.controlSize(.small)
             Toggle("Uruchamiaj przy logowaniu", isOn: Binding(get: { store.launchesAtLogin },
                                                               set: { store.setLaunchAtLogin($0) }))
                 .font(.caption).toggleStyle(.checkbox)

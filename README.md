@@ -8,7 +8,8 @@ A macOS menu bar app that shows what your Claude Code sessions are doing, so you
 - **Board** (separate window): a Kanban with *W trakcie / Czeka na Ciebie / Zrobione / Błąd / Uśpione* columns; subagents are listed inside their parent's card, each with its own dot.
   Finished sessions with no message for `dormantAfterHours` (default 6) move to the narrow *Uśpione* column and out of the popover; resuming one brings it back to *W trakcie*. Waiting sessions never go dormant.
   Activity time is the last message in the transcript, not the file dates Claude rewrites in the background.
-- **Notifications**: macOS banners, plus phone pushes through [ntfy](https://ntfy.sh) for "waiting" and "error" (and optionally "done"). A session still waiting is announced again every 5 minutes.
+- **Notifications**: macOS banners, plus phone pushes through [ntfy](https://ntfy.sh) for "waiting" and "error" (and optionally "done"). A session still waiting is announced again on a schedule (popover → *Telefon i ustawienia* → *Przypomnienia i cisza nocna…*):
+  every 10 minutes by default, less often the longer it waits (×2 each hour, at most hourly, reset each morning), and only within each day's hours (default 07:00–22:00, set per weekday or "off"). Outside them nothing rings; when they start, one "Dzień dobry" notification lists what still needs you.
 - **Several Claude accounts**: every `~/.claude*` config dir is read; a session seen by two accounts (shared `projects/`) appears once.
 - **Claude Desktop** (Code tab) sessions are read too, from their post-turn summaries; the hook adds "working" and permission prompts.
 - Click a row in the popover to see its full text; the board always shows full text.
