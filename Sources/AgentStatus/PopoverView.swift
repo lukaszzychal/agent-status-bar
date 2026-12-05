@@ -5,7 +5,7 @@ import AgentStatusCore
 /// The small panel under the menu bar dot: newest sessions, most urgent first.
 struct PopoverView: View {
     @ObservedObject var store: StatusStore
-    @Environment(\.openWindow) private var openWindow
+    var openBoard: () -> Void = {}
     @State private var showPhone = false
     @State private var listHeight: CGFloat = 0
 
@@ -97,8 +97,7 @@ struct PopoverView: View {
     private var footer: some View {
         HStack {
             Button("Otwórz tablicę") {
-                openWindow(id: "board")
-                NSApp.activate(ignoringOtherApps: true)
+                openBoard()
             }
             .keyboardShortcut("b")
             Button(showPhone ? "Ukryj ustawienia" : "Telefon i ustawienia") { showPhone.toggle() }

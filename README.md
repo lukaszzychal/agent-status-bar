@@ -36,6 +36,10 @@ The topic is random and stored in `~/.config/agent-status-bar/config.json` (mode
 
 Claude never records an open permission dialog: the job stays "working" and the process "busy". The hook catches it through `PermissionRequest`. `scripts/install-hooks.sh` adds a small hook (`PermissionRequest`, `Notification`, `UserPromptSubmit`, `PostToolUse(Failure)`, `PermissionDenied`, `Stop`, `SessionEnd`) that writes `~/.agent-status/events/<session>.json`. It backs up `settings.json` first and is idempotent.
 
+### Icon missing on a notched MacBook
+
+macOS hides menu bar items that do not fit beside the notch, and new items start at the left end. The app therefore places its item about 120 pt from the right edge on first launch. Cmd-drag it anywhere afterwards; macOS remembers the place. To reset: `defaults delete dev.lukaszzychal.agent-status "NSStatusItem Preferred Position AgentStatus"`.
+
 ## Data sources
 
 | File | Gives |

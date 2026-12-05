@@ -4,7 +4,7 @@ import AgentStatusCore
 
 @main
 struct AgentStatusApp: App {
-    @StateObject private var store = StatusStore()
+    @NSApplicationDelegateAdaptor(MenuBarController.self) private var controller
 
     init() {
         if CommandLine.arguments.contains("--dump") { Self.dumpAndExit() }
@@ -26,18 +26,10 @@ struct AgentStatusApp: App {
         exit(0)
     }
 
+    /// The menu bar item and the board are AppKit (MenuBarController): SwiftUI's MenuBarExtra
+    /// cannot choose its place, and on a notched MacBook with a full bar a new item lands under the notch.
     var body: some Scene {
-        MenuBarExtra {
-            PopoverView(store: store)
-        } label: {
-            MenuBarLabel(summary: store.summary)
-        }
-        .menuBarExtraStyle(.window)
-
-        Window("Tablica agentów", id: "board") {
-            BoardView(store: store)
-        }
-        .defaultSize(width: 1180, height: 680)
+        Settings { EmptyView() }
     }
 }
 
