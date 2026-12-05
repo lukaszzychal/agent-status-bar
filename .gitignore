@@ -1,0 +1,6 @@
+.build/
+build/
+.swiftpm/
+.codegraph/
+*.bak-*
+.DS_Store
