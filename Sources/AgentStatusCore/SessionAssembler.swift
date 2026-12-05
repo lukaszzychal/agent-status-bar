@@ -17,14 +17,14 @@ public struct SessionAssembler: Sendable {
 
     public func assemble(_ snapshots: [AccountSnapshot], hookEvents: [HookEventRecord] = [],
                          lastReplies: [String: String] = [:], lastActivity: [String: Date] = [:],
-                         now: Date) -> [AgentSession] {
+                         titles: [String: TranscriptTitles] = [:], now: Date) -> [AgentSession] {
         var parts: [String: Parts] = [:]
         for snap in snapshots {
             for job in snap.jobs {
                 guard let sid = job.sessionId else { continue }
                 parts[sid, default: Parts()].add(job: job, account: snap.account)
             }
-            for live in snap.live {
+            for live in snap.live where live.spare != true {
                 guard let sid = live.sessionId else { continue }
                 parts[sid, default: Parts()].add(live: live, account: snap.account)
             }
@@ -44,7 +44,8 @@ public struct SessionAssembler: Sendable {
                                uniquingKeysWith: { a, b in (a.at ?? 0) >= (b.at ?? 0) ? a : b })
 
         return parts.compactMap { sid, p in
-            session(id: sid, parts: p, hook: hooks[sid], lastReply: lastReplies[sid], activity: lastActivity[sid], now: now)
+            session(id: sid, parts: p, hook: hooks[sid], lastReply: lastReplies[sid], activity: lastActivity[sid],
+                    titles: titles[sid], now: now)
         }
         .sorted {
             $0.status.urgency != $1.status.urgency ? $0.status.urgency < $1.status.urgency : $0.updatedAt > $1.updatedAt
@@ -52,7 +53,7 @@ public struct SessionAssembler: Sendable {
     }
 
     private func session(id: String, parts p: Parts, hook: HookEventRecord?, lastReply: String?, activity: Date?,
-                         now: Date) -> AgentSession? {
+                         titles: TranscriptTitles?, now: Date) -> AgentSession? {
         let isAlive = p.live != nil
         // Heartbeat: when any file last changed. Claude rewrites job files without real activity,
         // so this is only good for "is the process still there", not for "when did work happen".
@@ -100,7 +101,15 @@ public struct SessionAssembler: Sendable {
             summary = hook?.message ?? summary
         }
 
-        if !isAlive, now.timeIntervalSince(updatedAt) > retention { return nil }
+        let expired = !isAlive && now.timeIntervalSince(updatedAt) > retention
+        // A job that asked a question and then lost its process is still worth seeing, but it is history
+        // now: shown as finished (so it sleeps on the board and sends no reminders) instead of vanishing.
+        if expired, p.job != nil, status == .needsInput {
+            status = .done
+            summary = "Czekało na Ciebie, proces już nie działa. " + summary
+        } else if expired {
+            return nil
+        }
 
         let cwd = p.job?.cwd ?? p.live?.cwd ?? p.desktop?.cwd
         let subagents = p.subagents.values
@@ -112,7 +121,7 @@ public struct SessionAssembler: Sendable {
 
         return AgentSession(
             id: id,
-            name: p.job?.name ?? p.live?.name ?? p.desktop?.title ?? Self.projectName(cwd) ?? String(id.prefix(8)),
+            name: Self.name(id: id, parts: p, titles: titles, cwd: cwd),
             project: Self.projectName(cwd) ?? "",
             cwd: cwd,
             accounts: p.accounts.sorted(),
@@ -122,6 +131,25 @@ public struct SessionAssembler: Sendable {
             updatedAt: updatedAt,
             subagents: subagents
         )
+    }
+
+    /// Each account keeps its own process file with its own name, and the account that did not start
+    /// the session often has only a name derived from the folder ("portfolio360-f9"). The shared
+    /// transcript knows the real title, so it ranks above any name that was not set by hand.
+    private static func name(id: String, parts p: Parts, titles: TranscriptTitles?, cwd: String?) -> String {
+        let shortId = String(id.prefix(8))
+        func usable(_ name: String?) -> String? {
+            guard let name = name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty, name != shortId, name != id
+            else { return nil }
+            return name
+        }
+        let byNewest = p.liveNames.sorted { ($0.nameSince ?? 0) > ($1.nameSince ?? 0) }
+        let renamed = byNewest.first { $0.nameSource == "user" && usable($0.name) != nil }?.name
+        let own = byNewest.first { $0.nameSource != "derived" && usable($0.name) != nil }?.name
+        let derived = byNewest.first { usable($0.name) != nil }?.name
+        let candidates: [String?] = [renamed, titles?.custom, titles?.agentName, p.job?.name, own, titles?.ai,
+                                     p.desktop?.title, derived, projectName(cwd)]
+        return candidates.lazy.compactMap(usable).first ?? shortId
     }
 
     public static func status(forJobState state: String?) -> SessionStatus {
@@ -192,6 +220,8 @@ public struct SessionAssembler: Sendable {
         var accounts: Set<String> = []
         var subagents: [String: SubagentRecord] = [:]
         var desktop: DesktopSessionRecord?
+        /// Every account's process file, not only the newest: each may carry a different name.
+        var liveNames: [LiveSessionRecord] = []
 
         mutating func add(desktop new: DesktopSessionRecord, account: String) {
             accounts.insert(account)
@@ -207,6 +237,7 @@ public struct SessionAssembler: Sendable {
 
         mutating func add(live new: LiveSessionRecord, account: String) {
             accounts.insert(account)
+            liveNames.append(new)
             if let current = live, (current.updatedAt ?? 0) >= (new.updatedAt ?? 0) { return }
             live = new
         }
