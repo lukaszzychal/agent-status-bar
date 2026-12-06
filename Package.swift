@@ -10,5 +10,7 @@ let package = Package(
         // Adapters (files, ntfy, macOS notifications) and the SwiftUI menu bar app.
         .executableTarget(name: "AgentStatus", dependencies: ["AgentStatusCore"]),
         .testTarget(name: "AgentStatusCoreTests", dependencies: ["AgentStatusCore"]),
+        // Adapter tests on real temporary files (transcript caches, language choice).
+        .testTarget(name: "AgentStatusTests", dependencies: ["AgentStatus"]),
     ]
 )

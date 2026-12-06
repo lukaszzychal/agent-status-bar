@@ -13,11 +13,43 @@ public struct LiveSessionRecord: Decodable, Equatable, Sendable {
     public var status: String?      // "busy" | "idle" | ...
     public var jobId: String?
     public var updatedAt: Double?   // epoch milliseconds
+    public var nameSource: String?  // "user" (renamed by the author) | "auto" | "derived" (from the folder) | nil
+    public var nameSince: Double?   // epoch milliseconds
+    public var spare: Bool?         // a pre-started process waiting to become a session, not a session yet
 
     public init(pid: Int? = nil, sessionId: String? = nil, cwd: String? = nil, kind: String? = nil, name: String? = nil,
-                status: String? = nil, jobId: String? = nil, updatedAt: Double? = nil) {
+                status: String? = nil, jobId: String? = nil, updatedAt: Double? = nil,
+                nameSource: String? = nil, nameSince: Double? = nil, spare: Bool? = nil) {
         self.pid = pid; self.sessionId = sessionId; self.cwd = cwd; self.kind = kind; self.name = name
         self.status = status; self.jobId = jobId; self.updatedAt = updatedAt
+        self.nameSource = nameSource; self.nameSince = nameSince; self.spare = spare
+    }
+}
+
+/// Title records Claude appends to a session transcript. The transcript lives in the shared
+/// `projects/` dir, so unlike the per-account process files it has the same title for every account.
+public struct TranscriptTitles: Equatable, Sendable {
+    public var custom: String?      // "custom-title": set by the author (/rename)
+    public var agentName: String?   // "agent-name"
+    public var ai: String?          // "ai-title": generated from the conversation
+
+    public init(custom: String? = nil, agentName: String? = nil, ai: String? = nil) {
+        self.custom = custom; self.agentName = agentName; self.ai = ai
+    }
+
+    /// Takes one transcript line; later lines overwrite earlier ones.
+    public mutating func apply(line: String) {
+        guard line.contains("-title\"") || line.contains("\"agent-name\""),
+              let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any] else { return }
+        func text(_ key: String) -> String? {
+            (obj[key] as? String).flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        }
+        switch obj["type"] as? String {
+        case "custom-title": custom = text("customTitle") ?? custom
+        case "agent-name": agentName = text("agentName") ?? agentName
+        case "ai-title": ai = text("aiTitle") ?? ai
+        default: break
+        }
     }
 }
 
@@ -75,13 +107,29 @@ public struct SubagentRecord: Decodable, Equatable, Sendable {
 /// Lets interactive sessions report "waiting for permission", which Claude Code does not store anywhere.
 public struct HookEventRecord: Decodable, Equatable, Sendable {
     public var sessionId: String?
-    public var event: String?       // "needs_input" | "working" | "idle" ("clear" in old hook versions)
+    public var event: String?       // raw name, see `kind`; unknown names (e.g. "clear" from old hooks) are ignored
     public var message: String?
+    /// Permission prompts only: tool and target, e.g. "Bash: npm test" (hook versions from 2026-12).
+    public var permission: String?
     public var at: Double?          // epoch seconds
 
-    public init(sessionId: String? = nil, event: String? = nil, message: String? = nil, at: Double? = nil) {
-        self.sessionId = sessionId; self.event = event; self.message = message; self.at = at
+    public init(sessionId: String? = nil, event: String? = nil, message: String? = nil, permission: String? = nil,
+                at: Double? = nil) {
+        self.sessionId = sessionId; self.event = event; self.message = message; self.permission = permission; self.at = at
     }
+
+    public var kind: HookEvent? { event.flatMap(HookEvent.init(rawValue:)) }
+}
+
+/// What our hook (scripts/hooks/agent-status-hook.sh) writes for each Claude event.
+public enum HookEvent: String, Sendable {
+    case needsInput = "needs_input"
+    case working
+    /// The author sent a prompt: they are active, and the agent starts working.
+    case prompt
+    case idle
+
+    public var meansWorking: Bool { self == .working || self == .prompt }
 }
 
 /// Claude Desktop (Code tab): `~/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json`.

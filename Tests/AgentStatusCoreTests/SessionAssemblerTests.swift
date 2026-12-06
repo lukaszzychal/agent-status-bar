@@ -48,7 +48,8 @@ final class SessionAssemblerTests: XCTestCase {
         let snap = AccountSnapshot(account: "k", jobs: [JobRecord(state: "working", sessionId: "s", updatedAt: iso(45 * 60))])
         let s = assembler.assemble([snap], now: now)[0]
         XCTAssertEqual(s.status, .error)
-        XCTAssertTrue(s.summary.hasPrefix("Brak sygnału od 45 min"))
+        // The core says why in a typed note; the app words it in the author's language.
+        XCTAssertEqual(s.note, .noSignal(minutes: 45))
     }
 
     func test_workingJobWithLiveProcess_staysRunningEvenWhenQuiet() {
@@ -71,6 +72,36 @@ final class SessionAssemblerTests: XCTestCase {
         XCTAssertEqual(byId["a"]?.status, .needsInput)
         XCTAssertEqual(byId["a"]?.summary, "Zgoda na Bash")
         XCTAssertEqual(byId["b"]?.status, .done)
+    }
+
+    func test_permissionHook_givesItsTarget_andAPermissionNote() {
+        // Given a live session and a hook record of a permission prompt (new hook format)
+        let live = AccountSnapshot(account: "k", live: [LiveSessionRecord(pid: 1, sessionId: "a", status: "busy", updatedAt: ms(5))])
+        let hooks = [HookEventRecord(sessionId: "a", event: "needs_input", permission: "Bash: npm test", at: 1)]
+        // When
+        let s = assembler.assemble([live], hookEvents: hooks, now: now)[0]
+        // Then
+        XCTAssertEqual(s.status, .needsInput)
+        XCTAssertEqual(s.note, .permissionRequest)
+        XCTAssertEqual(s.summary, "Bash: npm test")
+    }
+
+    func test_hookEventKind_readsKnownNames_andIgnoresOthers() {
+        XCTAssertEqual(HookEventRecord(event: "needs_input").kind, .needsInput)
+        XCTAssertEqual(HookEventRecord(event: "prompt").kind, .prompt)
+        XCTAssertNil(HookEventRecord(event: "clear").kind)
+        XCTAssertTrue(HookEvent.prompt.meansWorking)
+        XCTAssertFalse(HookEvent.idle.meansWorking)
+    }
+
+    func test_mostUrgentFirst_ordersByUrgency_thenNewest() {
+        func s(_ id: String, _ status: SessionStatus, _ age: Double) -> AgentSession {
+            AgentSession(id: id, name: id, project: "", cwd: nil, accounts: [], kind: .background, status: status,
+                         summary: "", updatedAt: now.addingTimeInterval(-age), subagents: [])
+        }
+        let sorted = [s("old-run", .running, 60), s("wait", .needsInput, 600), s("new-run", .running, 1)]
+            .sorted(by: AgentSession.mostUrgentFirst)
+        XCTAssertEqual(sorted.map(\.id), ["wait", "new-run", "old-run"])
     }
 
     func test_newestHookEventWins() {

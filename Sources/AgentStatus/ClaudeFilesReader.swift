@@ -9,12 +9,15 @@ struct ClaudeFilesReader: Sendable {
 
     /// Transcripts are re-read only when their size or date changes; they can be many megabytes.
     let transcripts = TranscriptCache()
+    /// Titles can sit anywhere in a transcript, so the whole file is scanned once and then only what was appended.
+    let titles = TranscriptTitleCache()
 
     struct Snapshot {
         var accounts: [AccountSnapshot]
         var hookEvents: [HookEventRecord]
         var lastReplies: [String: String]
         var lastActivity: [String: Date]
+        var titles: [String: TranscriptTitles]
         /// Newest prompt the author sent to any session, from any device.
         var lastPrompt: Date?
     }
@@ -30,11 +33,13 @@ struct ClaudeFilesReader: Sendable {
         var subagents: [String: [SubagentRecord]] = [:]
         var lastReplies: [String: String] = [:]
         var lastActivity: [String: Date] = [:]
+        var titles: [String: TranscriptTitles] = [:]
         for id in ids {
             for dir in projectDirs {
                 let subDir = dir.appendingPathComponent(id).appendingPathComponent("subagents")
                 if fm.fileExists(atPath: subDir.path) { subagents[id, default: []] += readSubagents(subDir) }
                 let transcript = dir.appendingPathComponent(id + ".jsonl")
+                if titles[id] == nil, let found = self.titles.titles(of: transcript) { titles[id] = found }
                 guard lastActivity[id] == nil, let tail = transcripts.tail(of: transcript) else { continue }
                 lastActivity[id] = tail.lastActivity
                 if let reply = tail.lastReply { lastReplies[id] = reply }
@@ -42,8 +47,9 @@ struct ClaudeFilesReader: Sendable {
         }
         snaps.append(AccountSnapshot(account: "Desktop", subagents: subagents, desktop: desktop))
         let hooks = readHookEvents()
-        let lastPrompt = hooks.filter { $0.event == "prompt" }.compactMap(\.at).max().map { Date(timeIntervalSince1970: $0) }
-        return Snapshot(accounts: snaps, hookEvents: hooks, lastReplies: lastReplies, lastActivity: lastActivity, lastPrompt: lastPrompt)
+        let lastPrompt = hooks.filter { $0.kind == .prompt }.compactMap(\.at).max().map { Date(timeIntervalSince1970: $0) }
+        return Snapshot(accounts: snaps, hookEvents: hooks, lastReplies: lastReplies, lastActivity: lastActivity,
+                        titles: titles, lastPrompt: lastPrompt)
     }
 
     private func readAccount(_ account: AccountConfig) -> AccountSnapshot {
@@ -141,5 +147,42 @@ final class TranscriptCache: @unchecked Sendable {
             if result.lastActivity != nil, result.lastReply != nil { break }
         }
         return result
+    }
+}
+
+/// Title records of each transcript, kept up to date by reading only the bytes appended since the last pass.
+final class TranscriptTitleCache: @unchecked Sendable {
+    private var cache: [String: (offset: UInt64, titles: TranscriptTitles)] = [:]
+    private let lock = NSLock()
+    private static let chunk = 4 << 20
+
+    func titles(of url: URL) -> TranscriptTitles? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        let size = (try? handle.seekToEnd()) ?? 0
+        lock.lock(); defer { lock.unlock() }
+        var (offset, titles) = cache[url.path] ?? (0, TranscriptTitles())
+        if size < offset { (offset, titles) = (0, TranscriptTitles()) }   // file was rewritten
+        try? handle.seek(toOffset: offset)
+        var pending = Data()
+        while let data = try? handle.read(upToCount: Self.chunk), !data.isEmpty {
+            pending.append(data)
+            // Only whole lines: an unfinished last line is read again next time.
+            guard let lastNewline = pending.lastIndex(of: 0x0A) else { continue }
+            let complete = pending[pending.startIndex...lastNewline]
+            for line in complete.split(separator: 0x0A) where Self.mayHoldTitle(line) {
+                titles.apply(line: String(decoding: line, as: UTF8.self))
+            }
+            offset += UInt64(complete.count)
+            pending = Data(pending[(lastNewline + 1)...])
+        }
+        cache[url.path] = (offset, titles)
+        return titles == TranscriptTitles() ? nil : titles
+    }
+
+    /// Cheap byte check before decoding a line as text: most lines are long tool output.
+    private static let markers = ["-title\"", "\"agent-name\""].map { Data($0.utf8) }
+    private static func mayHoldTitle(_ line: Data.SubSequence) -> Bool {
+        line.prefix(200).range(of: markers[0]) != nil || line.prefix(200).range(of: markers[1]) != nil
     }
 }

@@ -10,46 +10,52 @@ struct ReminderSettingsView: View {
         Form {
             Section {
                 Stepper(value: binding(\.intervalMinutes), in: 0...240, step: 5) {
-                    Text(store.reminders.intervalMinutes == 0
-                         ? "Nie powtarzaj (tylko pierwsze powiadomienie)"
-                         : "Przypominaj co \(Int(store.reminders.intervalMinutes)) min")
+                    let every = Int(store.reminders.intervalMinutes)
+                    Text(every == 0
+                         ? tr("Nie powtarzaj (tylko pierwsze powiadomienie)", "Do not repeat (first notification only)")
+                         : tr("Przypominaj co \(every) min", "Remind every \(every) min"))
                 }
-                Text("Dotyczy sesji, które czekają na Twoją decyzję. Pierwsze powiadomienie przychodzi zawsze, chyba że jest cisza.")
+                Text(tr("Dotyczy sesji, które czekają na Twoją decyzję. Pierwsze powiadomienie przychodzi zawsze, chyba że jest cisza.",
+                        "For sessions waiting for your decision. The first notification always comes, unless it is quiet time."))
                     .font(.caption).foregroundStyle(.secondary)
-            } header: { Text("Jak często") }
+            } header: { Text(tr("Jak często", "How often")) }
 
             Section {
-                Toggle("Przypominaj coraz rzadziej, gdy sesja długo czeka", isOn: Binding(
+                Toggle(tr("Przypominaj coraz rzadziej, gdy sesja długo czeka", "Remind less often when a session waits long"), isOn: Binding(
                     get: { store.reminders.backoff != nil },
                     set: { on in update { $0.backoff = on ? Backoff() : nil } }))
                 if let backoff = store.reminders.backoff {
                     Stepper(value: backoffBinding(\.afterMinutes, backoff), in: 15...480, step: 15) {
-                        Text("Co \(Int(backoff.afterMinutes)) min czekania odstęp rośnie ×\(Int(backoff.factor))")
+                        Text(tr("Co \(Int(backoff.afterMinutes)) min czekania odstęp rośnie ×\(Int(backoff.factor))",
+                                "Every \(Int(backoff.afterMinutes)) min of waiting the gap grows ×\(Int(backoff.factor))"))
                     }
                     Stepper(value: backoffBinding(\.maxMinutes, backoff), in: 10...480, step: 10) {
-                        Text("Najrzadziej co \(Int(backoff.maxMinutes)) min")
+                        Text(tr("Najrzadziej co \(Int(backoff.maxMinutes)) min", "At most every \(Int(backoff.maxMinutes)) min"))
                     }
-                    Text("Gdy wracasz do Maca, odstęp wraca do \(Int(store.reminders.intervalMinutes)) min.")
+                    Text(tr("Gdy wracasz do Maca, odstęp wraca do \(Int(store.reminders.intervalMinutes)) min.",
+                            "When you are back at the Mac, the gap returns to \(Int(store.reminders.intervalMinutes)) min."))
                         .font(.caption).foregroundStyle(.secondary)
                 }
-            } header: { Text("Długie czekanie") }
+            } header: { Text(tr("Długie czekanie", "Long waits")) }
 
             Section {
                 Stepper(value: binding(\.awayAfterMinutes), in: 5...240, step: 5) {
-                    Text("Nie ma mnie po \(Int(store.reminders.awayAfterMinutes)) min bez aktywności")
+                    Text(tr("Nie ma mnie po \(Int(store.reminders.awayAfterMinutes)) min bez aktywności",
+                            "I am away after \(Int(store.reminders.awayAfterMinutes)) min without activity"))
                 }
-                Picker("Gdy mnie nie ma", selection: Binding(
+                Picker(tr("Gdy mnie nie ma", "While I am away"), selection: Binding(
                     get: { store.reminders.whenAway },
                     set: { mode in update { $0.whenAway = mode } })) {
-                    Text("Powiadamiaj (na telefon)").tag(AwayMode.notify)
-                    Text("Cisza, podsumowanie po powrocie").tag(AwayMode.quiet)
+                    Text(tr("Powiadamiaj (na telefon)", "Notify (on the phone)")).tag(AwayMode.notify)
+                    Text(tr("Cisza, podsumowanie po powrocie", "Quiet, a summary when I am back")).tag(AwayMode.quiet)
                 }
                 .pickerStyle(.radioGroup)
-                Text("Aktywność to ruch myszą lub klawiaturą na Macu albo wiadomość do Claude, także z telefonu. Gdy wracasz po ciszy, przychodzi jedno powiadomienie z tym, co nadal czeka. Na noc albo na czas pracy możesz też wyciszyć wszystko w okienku pod kropką.")
+                Text(tr("Aktywność to ruch myszą lub klawiaturą na Macu albo wiadomość do Claude, także z telefonu. Gdy wracasz po ciszy, przychodzi jedno powiadomienie z tym, co nadal czeka. Na noc albo na czas pracy możesz też wyciszyć wszystko w okienku pod kropką.",
+                        "Activity means mouse or keyboard input on the Mac, or a message to Claude, also from the phone. After a quiet period you get one notification with what still waits. For the night or a work shift you can also mute everything in the popover under the dot."))
                     .font(.caption).foregroundStyle(.secondary)
             } header: {
                 HStack {
-                    Text("Gdy odchodzisz od Maca")
+                    Text(tr("Gdy odchodzisz od Maca", "When you leave the Mac"))
                     Spacer()
                     Text(PresenceText.now(store)).foregroundStyle(.secondary)
                 }
@@ -81,14 +87,14 @@ enum PresenceText {
         let p = store.presence
         let now = Date()
         if let until = p.mutedUntil, until > now {
-            return "Wyciszone do \(until.formatted(date: .omitted, time: .shortened))"
+            return tr("Wyciszone do ", "Muted until ") + until.formatted(date: .omitted, time: .shortened)
         }
-        if p.isMuted(now: now) { return "Wyciszone do Twojego powrotu" }
+        if p.isMuted(now: now) { return tr("Wyciszone do Twojego powrotu", "Muted until you are back") }
         if store.isAwayNow {
-            let mode = store.reminders.whenAway == .quiet ? "cisza" : "powiadamiam na telefon"
-            let since = p.lastActivity.map { " od \(relative($0).replacingOccurrences(of: " temu", with: ""))" } ?? ""
-            return "Nie ma Cię\(since): \(mode)"
+            let mode = store.reminders.whenAway == .quiet ? tr("cisza", "quiet") : tr("powiadamiam na telefon", "notifying the phone")
+            let since = p.lastActivity.map { " (\(relative($0, to: now)))" } ?? ""
+            return tr("Nie ma Cię", "You are away") + "\(since): \(mode)"
         }
-        return "Jesteś przy Macu"
+        return tr("Jesteś przy Macu", "You are at the Mac")
     }
 }

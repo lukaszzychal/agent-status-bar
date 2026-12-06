@@ -10,44 +10,26 @@ struct StatusDot: View {
         Circle().fill(status.color)
             .overlay(Circle().strokeBorder(.black.opacity(status == .needsInput ? 0.45 : 0.15), lineWidth: 1))
             .frame(width: size, height: size)
-            .accessibilityLabel(status.label)
+            .accessibilityLabel(status.title)
     }
 }
 
-/// "project · konto2 · 5 min temu"
+/// "project · konto2 · background · 5 min ago"
 struct SessionMeta: View {
     let session: AgentSession
 
     var body: some View {
         let parts = [session.project, session.accounts.joined(separator: "+"),
-                     session.kind.label, relative(session.updatedAt)]
+                     session.kind.title, relative(session.updatedAt)]
         Text(parts.filter { !$0.isEmpty }.joined(separator: " · "))
             .font(.caption).foregroundStyle(.secondary).lineLimit(1)
     }
 }
 
-extension SessionKind {
-    var label: String {
-        switch self {
-        case .background: return "w tle"
-        case .interactive: return "terminal"
-        case .desktop: return "Claude Desktop"
-        }
-    }
-}
-
-func relative(_ date: Date) -> String {
-    guard date > .distantPast else { return "" }
-    let f = RelativeDateTimeFormatter()
-    f.locale = Locale(identifier: "pl_PL")
-    f.unitsStyle = .short
-    return f.localizedString(for: date, relativeTo: Date())
-}
-
 /// Actions shared by the popover rows and the board cards.
 enum SessionActions {
     static func copyResumeCommand(_ s: AgentSession) {
-        var cmd = "claude --resume \(s.id)"
+        var cmd = "claude --resume \(shellQuote(s.id))"
         if let cwd = s.cwd { cmd = "cd \(shellQuote(cwd)) && " + cmd }
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(cmd, forType: .string)
@@ -75,9 +57,9 @@ struct SessionContextMenu: View {
     let session: AgentSession
 
     var body: some View {
-        Button("Kopiuj komendę wznowienia") { SessionActions.copyResumeCommand(session) }
-        Button("Otwórz katalog w Terminalu") { SessionActions.openInTerminal(session) }
-        Button("Pokaż w Finderze") { SessionActions.revealInFinder(session) }
+        Button(tr("Kopiuj komendę wznowienia", "Copy resume command")) { SessionActions.copyResumeCommand(session) }
+        Button(tr("Otwórz katalog w Terminalu", "Open folder in Terminal")) { SessionActions.openInTerminal(session) }
+        Button(tr("Pokaż w Finderze", "Show in Finder")) { SessionActions.revealInFinder(session) }
     }
 }
 
@@ -96,7 +78,7 @@ struct SubagentList: View {
                 }
             }
             if subagents.count > limit {
-                Text("+ \(subagents.count - limit) więcej").font(.caption2).foregroundStyle(.secondary)
+                Text(tr("+ \(subagents.count - limit) więcej", "+ \(subagents.count - limit) more")).font(.caption2).foregroundStyle(.secondary)
             }
         }
         .padding(.leading, 12)

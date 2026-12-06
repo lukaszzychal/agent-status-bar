@@ -12,6 +12,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     /// Close to the clock: on a notched screen with many icons the left end is hidden under the notch.
     static let initialPosition = 120.0
 
+    private let options: LaunchOptions
     private var store: StatusStore!
     private var item: NSStatusItem!
     private let popover = NSPopover()
@@ -19,12 +20,18 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private var reminderSettings: NSWindow?
     private var bag: Set<AnyCancellable> = []
 
+    init(options: LaunchOptions) {
+        self.options = options
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
-        store = StatusStore()
+        store = Self.makeStore(options)
         store.onNotificationClick = { [weak self] in self?.showBoard() }
-        Self.seedPosition()
+        // A demo run must not move the regular icon's saved place in the menu bar.
+        let name = options.demo ? "AgentStatusDemo" : Self.autosaveName
+        Self.seedPosition(name)
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.autosaveName = Self.autosaveName
+        item.autosaveName = name
         item.behavior = []   // Cmd-drag can move it, but not remove it by accident
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
@@ -33,7 +40,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         popover.behavior = .transient
         let content = NSHostingController(
             rootView: PopoverView(store: store, openBoard: { [weak self] in self?.showBoard() },
-                                  openReminders: { [weak self] in self?.showReminderSettings() }))
+                                  openReminders: { [weak self] in self?.showReminderSettings() },
+                                  showPhone: options.openSettings))
         content.sizingOptions = [.preferredContentSize]   // popover follows the list's height
         popover.contentViewController = content
 
@@ -42,10 +50,59 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.updateButton() }
             .store(in: &bag)
         updateButton()
+        if options.demo {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.openForDemo() }
+            // A forgotten demo must not stay in the menu bar; the regular copy comes back.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120) { NSApp.terminate(nil) }
+        }
     }
 
-    private static func seedPosition() {
-        let key = "NSStatusItem Preferred Position \(autosaveName)"
+    /// Claude's files, or the made-up demo sessions (which save nothing and, unless asked, push nothing).
+    private static func makeStore(_ options: LaunchOptions) -> StatusStore {
+        var config = AppConfig.load()
+        guard options.demo else { return StatusStore(config: config, source: ClaudeFilesSource(config: config)) }
+        if !options.demoPhone { config.ntfy.enabled = false }
+        return StatusStore(config: config, source: DemoScenario(start: Date()), savesConfig: false)
+    }
+
+    // MARK: Demo capture (`--demo` plus these flags), for portfolio screenshots and video
+
+    private var backdrop: NSWindow?
+
+    private func openForDemo() {
+        // A menu bar app is not active by itself; without this its windows open behind others
+        // and a transient popover closes at once.
+        NSApp.activate(ignoringOtherApps: true)
+        popover.behavior = .applicationDefined
+        if options.backdrop { showBackdrop() }
+        if options.openBoard { showBoard() }
+        if options.openReminders { showReminderSettings() }
+        if options.openPopover { togglePopover() }
+        if options.tour { playTour() }
+    }
+
+    /// The portfolio video, in step with DemoScenario: the popover while a session starts to wait
+    /// (12 s), then the board while it is answered (30 s) and another one finishes (42 s).
+    private func playTour() {
+        togglePopover()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 21) { [weak self] in self?.showBoard() }
+    }
+
+    /// A plain full-screen background, so captures never show the author's own windows.
+    private func showBackdrop() {
+        guard let screen = NSScreen.main else { return }
+        let window = NSWindow(contentRect: screen.visibleFrame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: LinearGradient(
+            colors: [Color(red: 0.20, green: 0.27, blue: 0.40), Color(red: 0.36, green: 0.44, blue: 0.55)],
+            startPoint: .topLeading, endPoint: .bottomTrailing))
+        window.isReleasedWhenClosed = false
+        window.orderFrontRegardless()
+        backdrop = window
+    }
+
+    /// Without a saved place, new items start at the left end, which the notch hides.
+    private static func seedPosition(_ name: String) {
+        let key = "NSStatusItem Preferred Position \(name)"
         if UserDefaults.standard.object(forKey: key) == nil {
             UserDefaults.standard.set(initialPosition, forKey: key)
         }
@@ -54,9 +111,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private func updateButton() {
         guard let button = item?.button else { return }
         let summary = store.summary
-        button.image = MenuBarLabel.badge(summary)
+        button.image = MenuBarBadge.image(summary)
         button.title = ""
-        let label = "Agenci: czeka na Ciebie \(summary.waitingCount), błąd \(summary.errorCount), w trakcie \(summary.runningCount)"
+        let label = MenuBarBadge.description(summary)
         button.toolTip = label
         button.setAccessibilityLabel(label)
     }
@@ -68,7 +125,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
+            popover.contentViewController?.view.window?.makeFirstResponder(nil)
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if options.demo { SingleInstance.restoreReplacedApp() }
     }
 
     /// Opening the app again (Finder, Spotlight) shows the board instead of nothing.
@@ -81,13 +143,19 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         popover.performClose(nil)
         if reminderSettings == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: ReminderSettingsView(store: store)))
-            window.title = "Przypomnienia"
+            window.title = tr("Przypomnienia", "Reminders")
             window.styleMask.insert(.resizable)
             window.isReleasedWhenClosed = false
-            window.setFrameAutosaveName("reminders")
+            // Fit the whole form; a saved frame from an older, shorter layout cut off its last lines.
+            if let fitting = window.contentViewController?.view.fittingSize, fitting.height > 0 {
+                window.setContentSize(fitting)
+                window.contentMinSize = NSSize(width: fitting.width, height: min(fitting.height, 520))
+            }
+            if !options.demo { window.setFrameAutosaveName("reminders") }
             reminderSettings = window
         }
         reminderSettings?.makeKeyAndOrderFront(nil)
+        reminderSettings?.makeFirstResponder(nil)   // no focus ring on the first control
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -95,11 +163,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         popover.performClose(nil)
         if board == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: BoardView(store: store)))
-            window.title = "Tablica agentów"
+            window.title = tr("Tablica agentów", "Agent board")
             window.setContentSize(NSSize(width: 1180, height: 680))
             window.styleMask.insert([.resizable, .miniaturizable])
             window.isReleasedWhenClosed = false
-            window.setFrameAutosaveName("board")
+            if !options.demo { window.setFrameAutosaveName("board") }
             board = window
         }
         board?.makeKeyAndOrderFront(nil)
