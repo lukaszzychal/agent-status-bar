@@ -1,0 +1,21 @@
+Agent Status
+Copyright (C) 2026 Łukasz Zychal <https://lukaszzychal.dev>
+Source: https://github.com/lukaszzychal/agent-status-bar
+
+This program is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, version 3 (see LICENSE).
+It is distributed WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE.
+
+Additional term under section 7(b) of the GNU GPL v3:
+Every copy and every modified version of this program, in source or object form, must preserve
+this attribution: the author's name "Łukasz Zychal" and a link to the original source,
+https://github.com/lukaszzychal/agent-status-bar. A modified version must also be marked as
+changed and must not present itself as the original.
+
+---
+
+Po polsku (streszczenie, wiążący jest tekst angielski i LICENSE):
+możesz za darmo używać, kopiować i zmieniać ten program. Zmienioną wersję, którą udostępniasz,
+wydajesz na tej samej licencji (GNU GPL v3) razem z kodem źródłowym, z nazwiskiem autora
+„Łukasz Zychal” i linkiem do oryginalnego repozytorium, oznaczoną jako zmieniona.
