@@ -1,15 +1,10 @@
 import SwiftUI
 import AgentStatusCore
 
-/// Reminder settings: interval, slowing down for long waits, and the weekly schedule.
-/// Every change is saved at once (StatusStore.updateReminders).
+/// Reminder settings: how often, slowing down for long waits, and what happens while away.
+/// No clock hours: it follows the author's activity. Every change is saved at once.
 struct ReminderSettingsView: View {
     @ObservedObject var store: StatusStore
-
-    private static let dayNames: [(Weekday, String)] = [
-        (.mon, "Poniedziałek"), (.tue, "Wtorek"), (.wed, "Środa"), (.thu, "Czwartek"),
-        (.fri, "Piątek"), (.sat, "Sobota"), (.sun, "Niedziela"),
-    ]
 
     var body: some View {
         Form {
@@ -19,7 +14,7 @@ struct ReminderSettingsView: View {
                          ? "Nie powtarzaj (tylko pierwsze powiadomienie)"
                          : "Przypominaj co \(Int(store.reminders.intervalMinutes)) min")
                 }
-                Text("Dotyczy sesji, które czekają na Twoją decyzję. Pierwsze powiadomienie przychodzi zawsze.")
+                Text("Dotyczy sesji, które czekają na Twoją decyzję. Pierwsze powiadomienie przychodzi zawsze, chyba że jest cisza.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: { Text("Jak często") }
 
@@ -34,70 +29,34 @@ struct ReminderSettingsView: View {
                     Stepper(value: backoffBinding(\.maxMinutes, backoff), in: 10...480, step: 10) {
                         Text("Najrzadziej co \(Int(backoff.maxMinutes)) min")
                     }
-                    Text("Liczy się od początku Twoich godzin w danym dniu, więc każdego ranka wraca do \(Int(store.reminders.intervalMinutes)) min.")
+                    Text("Gdy wracasz do Maca, odstęp wraca do \(Int(store.reminders.intervalMinutes)) min.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } header: { Text("Długie czekanie") }
 
             Section {
-                ForEach(Self.dayNames, id: \.0) { day, name in dayRow(day, name) }
-                Button("Ustaw wszystkie dni jak poniedziałek") {
-                    let monday = store.reminders.days[Weekday.mon.rawValue] ?? ReminderSchedule.defaultWindowText
-                    update { s in for d in Weekday.allCases { s.days[d.rawValue] = monday } }
+                Stepper(value: binding(\.awayAfterMinutes), in: 5...240, step: 5) {
+                    Text("Nie ma mnie po \(Int(store.reminders.awayAfterMinutes)) min bez aktywności")
                 }
-                Text("Poza tymi godzinami jest cisza: nic nie dzwoni ani na Macu, ani na telefonie. Gdy cisza się kończy, przychodzi jedno powiadomienie z tym, co nadal czeka.")
+                Picker("Gdy mnie nie ma", selection: Binding(
+                    get: { store.reminders.whenAway },
+                    set: { mode in update { $0.whenAway = mode } })) {
+                    Text("Powiadamiaj (na telefon)").tag(AwayMode.notify)
+                    Text("Cisza, podsumowanie po powrocie").tag(AwayMode.quiet)
+                }
+                .pickerStyle(.radioGroup)
+                Text("Aktywność to ruch myszą lub klawiaturą na Macu albo wiadomość do Claude, także z telefonu. Gdy wracasz po ciszy, przychodzi jedno powiadomienie z tym, co nadal czeka. Na noc albo na czas pracy możesz też wyciszyć wszystko w okienku pod kropką.")
                     .font(.caption).foregroundStyle(.secondary)
             } header: {
                 HStack {
-                    Text("Kiedy może dzwonić")
+                    Text("Gdy odchodzisz od Maca")
                     Spacer()
-                    Text(store.isQuietNow ? "Teraz: cisza" : "Teraz: aktywne").foregroundStyle(.secondary)
+                    Text(PresenceText.now(store)).foregroundStyle(.secondary)
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(minWidth: 520, minHeight: 640)
-    }
-
-    private func dayRow(_ day: Weekday, _ name: String) -> some View {
-        let window = store.reminders.window(for: day)
-        return HStack {
-            Toggle(name, isOn: Binding(
-                get: { window != nil },
-                set: { on in update { $0.days[day.rawValue] = on ? ReminderSchedule.defaultWindowText : "off" } }))
-                .frame(width: 150, alignment: .leading)
-            Spacer()
-            if let window {
-                timePicker(window.start) { new in setWindow(day, start: new, end: window.end) }
-                Text("–")
-                timePicker(window.end) { new in setWindow(day, start: window.start, end: new) }
-            } else {
-                Text("cały dzień cisza").foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func timePicker(_ time: ClockTime, onChange: @escaping (ClockTime) -> Void) -> some View {
-        DatePicker("", selection: Binding(
-            get: { Self.date(from: time) },
-            set: { date in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-                if let t = ClockTime(hour: c.hour ?? 0, minute: c.minute ?? 0) { onChange(t) }
-            }), displayedComponents: .hourAndMinute)
-            .labelsHidden()
-            .frame(width: 80)
-    }
-
-    /// An invalid range (end before start) is ignored instead of silently turning the day off.
-    private func setWindow(_ day: Weekday, start: ClockTime, end: ClockTime) {
-        guard let window = DayWindow(start: start, end: end) else { return }
-        update { $0.days[day.rawValue] = window.text }
-    }
-
-    /// "24:00" is shown as 23:59: a time picker has no 24:00.
-    private static func date(from time: ClockTime) -> Date {
-        let minutes = min(time.minutesOfDay, 23 * 60 + 59)
-        return Calendar.current.startOfDay(for: Date()).addingTimeInterval(TimeInterval(minutes * 60))
+        .frame(minWidth: 520, minHeight: 560)
     }
 
     private func update(_ change: (inout ReminderSchedule) -> Void) {
@@ -112,5 +71,24 @@ struct ReminderSettingsView: View {
 
     private func backoffBinding(_ key: WritableKeyPath<Backoff, Double>, _ current: Backoff) -> Binding<Double> {
         Binding(get: { current[keyPath: key] }, set: { v in update { s in s.backoff?[keyPath: key] = v } })
+    }
+}
+
+/// One line about the author's state, shared by the popover and the settings window.
+@MainActor
+enum PresenceText {
+    static func now(_ store: StatusStore) -> String {
+        let p = store.presence
+        let now = Date()
+        if let until = p.mutedUntil, until > now {
+            return "Wyciszone do \(until.formatted(date: .omitted, time: .shortened))"
+        }
+        if p.isMuted(now: now) { return "Wyciszone do Twojego powrotu" }
+        if store.isAwayNow {
+            let mode = store.reminders.whenAway == .quiet ? "cisza" : "powiadamiam na telefon"
+            let since = p.lastActivity.map { " od \(relative($0).replacingOccurrences(of: " temu", with: ""))" } ?? ""
+            return "Nie ma Cię\(since): \(mode)"
+        }
+        return "Jesteś przy Macu"
     }
 }

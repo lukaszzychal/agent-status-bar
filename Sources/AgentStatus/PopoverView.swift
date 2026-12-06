@@ -13,6 +13,7 @@ struct PopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            presenceRow
             if !store.hookInstalled {
                 Label {
                     Text("Okienka z prośbą o zgodę nie są wykrywane. Uruchom scripts/install-hooks.sh.")
@@ -62,6 +63,30 @@ struct PopoverView: View {
         }
     }
 
+    /// Where the author is and a one-click mute, e.g. before sleep or a shift.
+    private var presenceRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: store.isQuietNow ? "bell.slash.fill" : "bell.fill")
+                .foregroundStyle(.secondary).font(.caption)
+            Text(PresenceText.now(store)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            Menu(store.presence.isMuted(now: Date()) ? "Wyciszone" : "Wycisz") {
+                Button("Na 1 godzinę") { store.mute(hours: 1) }
+                Button("Na 4 godziny") { store.mute(hours: 4) }
+                Button("Na 8 godzin") { store.mute(hours: 8) }
+                Button("Na 12 godzin") { store.mute(hours: 12) }
+                Button("Do mojego powrotu") { store.mute(hours: nil) }
+                if store.presence.isMuted(now: Date()) {
+                    Divider()
+                    Button("Wyłącz wyciszenie") { store.unmute() }
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .font(.caption)
+        }
+    }
+
     private func legend(_ status: SessionStatus, _ count: Int) -> some View {
         HStack(spacing: 4) {
             StatusDot(status: status, size: 7)
@@ -86,7 +111,7 @@ struct PopoverView: View {
                 Button("Wyślij test") { store.sendPhoneTest() }.controlSize(.small)
                 if let result = store.phoneTestResult { Text(result).font(.caption).foregroundStyle(.secondary) }
             }
-            Button("Przypomnienia i cisza nocna…") { openReminders() }.controlSize(.small)
+            Button("Przypomnienia i nieobecność…") { openReminders() }.controlSize(.small)
             Toggle("Uruchamiaj przy logowaniu", isOn: Binding(get: { store.launchesAtLogin },
                                                               set: { store.setLaunchAtLogin($0) }))
                 .font(.caption).toggleStyle(.checkbox)

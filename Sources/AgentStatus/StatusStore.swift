@@ -2,6 +2,7 @@ import Foundation
 import AgentStatusCore
 import ServiceManagement
 import SwiftUI
+import CoreGraphics
 
 /// Polls the Claude files, keeps the merged session list and fires notifications on changes.
 @MainActor
@@ -11,6 +12,7 @@ final class StatusStore: ObservableObject {
     @Published var phoneTestResult: String?
     @Published private(set) var hookInstalled = false
     @Published private(set) var reminders: ReminderSchedule
+    @Published private(set) var presence = Presence()
 
     private(set) var config: AppConfig
     private let reader: ClaudeFilesReader
@@ -18,6 +20,12 @@ final class StatusStore: ObservableObject {
     private var planner: AlertPlanner
     private let ntfy: NtfyPublisher
     private let mac = MacNotifier()
+
+    /// What a click on a macOS notification opens (the board).
+    var onNotificationClick: (() -> Void)? {
+        get { mac.onClick }
+        set { mac.onClick = newValue }
+    }
     private var timer: Timer?
     private let queue = DispatchQueue(label: "agent-status.read", qos: .utility)
 
@@ -59,19 +67,22 @@ final class StatusStore: ObservableObject {
             let snap = reader.read()
             let now = Date()
             let sessions = assembler.assemble(snap.accounts, hookEvents: snap.hookEvents, lastReplies: snap.lastReplies, lastActivity: snap.lastActivity, now: now)
-            Task { @MainActor in self?.apply(sessions, now: now) }
+            let lastPrompt = snap.lastPrompt
+            Task { @MainActor in self?.apply(sessions, lastPrompt: lastPrompt, now: now) }
         }
     }
 
-    private func apply(_ new: [AgentSession], now: Date) {
-        let plan = planner.plan(new, now: now)
+    private func apply(_ new: [AgentSession], lastPrompt: Date?, now: Date) {
+        let current = currentPresence(lastPrompt: lastPrompt, now: now)
+        if current != presence { presence = current }
+        let plan = planner.plan(new, presence: current, now: now)
         for change in plan.changes {
             mac.send(change)
             ntfy.send(change)
         }
-        if !plan.morningDigest.isEmpty {
-            mac.sendDigest(plan.morningDigest)
-            ntfy.sendDigest(plan.morningDigest)
+        if !plan.digest.isEmpty {
+            mac.sendDigest(plan.digest)
+            ntfy.sendDigest(plan.digest)
         }
         if new != sessions { sessions = new }
         let hook = isHookInstalled()
@@ -87,7 +98,47 @@ final class StatusStore: ObservableObject {
         config.save()
     }
 
-    var isQuietNow: Bool { reminders.isQuiet(at: Date(), calendar: .current) }
+    // MARK: Presence and muting
+
+    /// Last keyboard/mouse input on the Mac; works without any permission.
+    private static func lastInput(now: Date) -> Date {
+        let anyInput = CGEventType(rawValue: ~0)!
+        return now.addingTimeInterval(-CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput))
+    }
+
+    private func currentPresence(lastPrompt: Date?, now: Date) -> Presence {
+        let defaults = UserDefaults.standard
+        var mutedUntil = defaults.object(forKey: "mutedUntil") as? Date
+        var muteSince = defaults.object(forKey: "mutedUntilReturnSince") as? Date
+        let activity = [Self.lastInput(now: now), lastPrompt].compactMap { $0 }.max()
+        // Expired mutes are forgotten, so the popover does not keep showing them.
+        if let until = mutedUntil, until <= now { defaults.removeObject(forKey: "mutedUntil"); mutedUntil = nil }
+        if let since = muteSince, let activity, activity > since {
+            defaults.removeObject(forKey: "mutedUntilReturnSince"); muteSince = nil
+        }
+        return Presence(lastActivity: activity, mutedUntil: mutedUntil, mutedUntilReturnSince: muteSince)
+    }
+
+    /// nil hours = until the author is back. A minute of grace, so the click itself (and moving
+    /// away from the Mac) does not count as coming back.
+    func mute(hours: Double?) {
+        let defaults = UserDefaults.standard
+        if let hours {
+            defaults.set(Date().addingTimeInterval(hours * 3600), forKey: "mutedUntil")
+        } else {
+            defaults.set(Date().addingTimeInterval(60), forKey: "mutedUntilReturnSince")
+        }
+        refresh()
+    }
+
+    func unmute() {
+        UserDefaults.standard.removeObject(forKey: "mutedUntil")
+        UserDefaults.standard.removeObject(forKey: "mutedUntilReturnSince")
+        refresh()
+    }
+
+    var isQuietNow: Bool { planner.isQuiet(presence, now: Date()) }
+    var isAwayNow: Bool { presence.isAway(now: Date(), after: reminders.awayAfterMinutes) }
 
     func sendPhoneTest() {
         phoneTestResult = "Wysyłam…"
