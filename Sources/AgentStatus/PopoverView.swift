@@ -58,7 +58,9 @@ struct PopoverView: View {
             Text("Agenci").font(.headline)
             Spacer()
             let s = store.summary
-            legend(.needsInput, s.attentionCount)
+            // Same counters as the menu bar: waiting, error, running.
+            legend(.needsInput, s.waitingCount)
+            legend(.error, s.errorCount)
             legend(.running, s.runningCount)
         }
     }
@@ -82,6 +84,7 @@ struct PopoverView: View {
                 }
             }
             .menuStyle(.borderlessButton)
+            .focusEffectDisabled()   // no focus ring when the popover opens
             .fixedSize()
             .font(.caption)
         }
@@ -92,7 +95,7 @@ struct PopoverView: View {
             StatusDot(status: status, size: 7)
             Text("\(count)").font(.caption).monospacedDigit()
         }
-        .help(status == .running ? "W trakcie" : "Czeka na Ciebie lub błąd")
+        .help(status.label)
     }
 
     private var phonePanel: some View {

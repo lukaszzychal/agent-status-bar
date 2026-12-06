@@ -61,6 +61,15 @@ swift test                                  # domain tests (AgentStatusCore)
 swift run AgentStatus --dump                # print what the app sees, no UI
 ```
 
+### Demo mode (screenshots and video)
+
+```sh
+scripts/build-app.sh
+open -n "build/Agent Status.app" --args --demo --demo-backdrop --open-board
+```
+
+`--demo` replaces Claude's files with made-up sessions whose story plays out by itself (a session starts waiting after 12 s, is answered at 30 s, another one finishes at 42 s). Nothing is saved and no phone push goes out unless `--demo-ntfy` is given. Extra flags: `--demo-backdrop` (plain background over your windows), `--open-popover`, `--open-board`, `--open-reminders`, `--demo-tour` (popover, then the board after 21 s).
+
 `AgentStatusCore` is pure (mapping, merging accounts, deciding notifications) and fully unit-tested; file reading, ntfy and SwiftUI live in `AgentStatus`.
 
 Built with help from Claude Code.

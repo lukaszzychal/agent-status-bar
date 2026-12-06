@@ -45,7 +45,15 @@ final class StatusStore: ObservableObject {
 
     var activeSessions: [AgentSession] { sessions.filter { lane(of: $0) != .dormant } }
 
-    init(config: AppConfig = .load()) {
+    /// Made-up sessions instead of Claude's files (`--demo`); nothing is saved and no phone push
+    /// goes out unless `--demo-ntfy` is given.
+    private let demo: DemoScenario?
+    var isDemo: Bool { demo != nil }
+
+    init(config loaded: AppConfig = .load(), demo: DemoScenario? = nil) {
+        var config = loaded
+        if demo != nil, !CommandLine.arguments.contains("--demo-ntfy") { config.ntfy.enabled = false }
+        self.demo = demo
         self.config = config
         reader = ClaudeFilesReader(accounts: config.accounts)
         assembler = SessionAssembler(retention: config.retentionHours * 3600)
@@ -62,6 +70,11 @@ final class StatusStore: ObservableObject {
     }
 
     func refresh() {
+        if let demo {
+            let now = Date()
+            apply(demo.sessions(now: now), lastPrompt: nil, now: now)
+            return
+        }
         let reader = reader, assembler = assembler
         queue.async { [weak self] in
             let snap = reader.read()
@@ -85,7 +98,7 @@ final class StatusStore: ObservableObject {
             ntfy.sendDigest(plan.digest)
         }
         if new != sessions { sessions = new }
-        let hook = isHookInstalled()
+        let hook = demo != nil || isHookInstalled()
         if hook != hookInstalled { hookInstalled = hook }
         lastRefresh = now
     }
@@ -95,7 +108,7 @@ final class StatusStore: ObservableObject {
         reminders = schedule
         planner.schedule = schedule
         config.reminders = schedule
-        config.save()
+        if demo == nil { config.save() }
     }
 
     // MARK: Presence and muting
