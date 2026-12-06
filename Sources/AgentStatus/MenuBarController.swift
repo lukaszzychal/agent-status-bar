@@ -16,6 +16,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
     private let popover = NSPopover()
     private var board: NSWindow?
+    private var reminderSettings: NSWindow?
     private var bag: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -30,7 +31,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
         popover.behavior = .transient
         let content = NSHostingController(
-            rootView: PopoverView(store: store, openBoard: { [weak self] in self?.showBoard() }))
+            rootView: PopoverView(store: store, openBoard: { [weak self] in self?.showBoard() },
+                                  openReminders: { [weak self] in self?.showReminderSettings() }))
         content.sizingOptions = [.preferredContentSize]   // popover follows the list's height
         popover.contentViewController = content
 
@@ -66,6 +68,20 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
+    }
+
+    private func showReminderSettings() {
+        popover.performClose(nil)
+        if reminderSettings == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: ReminderSettingsView(store: store)))
+            window.title = "Przypomnienia"
+            window.styleMask.insert(.resizable)
+            window.isReleasedWhenClosed = false
+            window.setFrameAutosaveName("reminders")
+            reminderSettings = window
+        }
+        reminderSettings?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     private func showBoard() {

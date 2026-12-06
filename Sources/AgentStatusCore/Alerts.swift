@@ -12,45 +12,78 @@ public struct StatusChange: Equatable, Sendable {
     }
 }
 
+/// What to send after one refresh.
+public struct AlertPlan: Equatable, Sendable {
+    public var changes: [StatusChange] = []
+    /// Sent once when quiet hours end: everything that still needs the author.
+    public var morningDigest: [AgentSession] = []
+
+    public var isEmpty: Bool { changes.isEmpty && morningDigest.isEmpty }
+}
+
 /// Decides which changes become notifications. Keeps the previous statuses and reminder times,
 /// so the caller only passes in the newest list of sessions.
 public struct AlertPlanner: Sendable {
-    /// How often a session still waiting for the author is announced again. nil = never.
-    public var reminderInterval: TimeInterval?
+    public var schedule: ReminderSchedule
+    public var calendar: Calendar
 
     private var previous: [String: SessionStatus]?
+    private var waitingSince: [String: Date] = [:]
     private var lastAnnounced: [String: Date] = [:]
+    private var wasQuiet: Bool?
 
-    public init(reminderInterval: TimeInterval? = 5 * 60) {
-        self.reminderInterval = reminderInterval
+    public init(schedule: ReminderSchedule = ReminderSchedule(), calendar: Calendar = .current) {
+        self.schedule = schedule
+        self.calendar = calendar
     }
 
     /// The first call only records the state: starting the app must not replay old events.
-    public mutating func changes(in sessions: [AgentSession], now: Date) -> [StatusChange] {
+    public mutating func plan(_ sessions: [AgentSession], now: Date) -> AlertPlan {
+        let quiet = schedule.isQuiet(at: now, calendar: calendar)
         defer {
             previous = Dictionary(sessions.map { ($0.id, $0.status) }, uniquingKeysWith: { a, _ in a })
-            lastAnnounced = lastAnnounced.filter { id, _ in sessions.contains { $0.id == id && $0.status == .needsInput } }
+            let waiting = Set(sessions.filter { $0.status == .needsInput }.map(\.id))
+            lastAnnounced = lastAnnounced.filter { waiting.contains($0.key) }
+            waitingSince = waitingSince.filter { waiting.contains($0.key) }
+            wasQuiet = quiet
+        }
+        for s in sessions where s.status == .needsInput && waitingSince[s.id] == nil {
+            waitingSince[s.id] = previous == nil ? s.updatedAt : now
         }
         guard let previous else {
             for s in sessions where s.status == .needsInput { lastAnnounced[s.id] = now }
-            return []
+            return AlertPlan()
         }
 
-        var result: [StatusChange] = []
+        // Quiet hours: remember what happened, ring nothing.
+        if quiet { return AlertPlan() }
+
+        var plan = AlertPlan()
+        if wasQuiet == true {
+            plan.morningDigest = sessions.filter { $0.status.needsAttention }
+            for s in plan.morningDigest where s.status == .needsInput { lastAnnounced[s.id] = now }
+            return plan
+        }
+
         for s in sessions {
             let before = previous[s.id]
             if before != s.status, s.status != .running {
                 // A brand-new session that is already done is just history, not news.
                 if before == nil, s.status == .done { continue }
-                result.append(StatusChange(session: s, from: before, to: s.status))
+                plan.changes.append(StatusChange(session: s, from: before, to: s.status))
                 if s.status == .needsInput { lastAnnounced[s.id] = now }
-            } else if s.status == .needsInput, let interval = reminderInterval,
-                      let last = lastAnnounced[s.id], now.timeIntervalSince(last) >= interval {
-                result.append(StatusChange(session: s, from: before, to: s.status, isReminder: true))
-                lastAnnounced[s.id] = now
+            } else if s.status == .needsInput,
+                      let since = waitingSince[s.id],
+                      let interval = schedule.reminderInterval(waitingSince: since, now: now, calendar: calendar) {
+                // Waiting since before the app saw it (or since the night): remind from now on.
+                let last = lastAnnounced[s.id] ?? .distantPast
+                if now.timeIntervalSince(last) >= interval {
+                    plan.changes.append(StatusChange(session: s, from: before, to: s.status, isReminder: true))
+                    lastAnnounced[s.id] = now
+                }
             }
         }
-        return result
+        return plan
     }
 }
 

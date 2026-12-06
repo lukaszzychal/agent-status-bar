@@ -10,8 +10,9 @@ final class StatusStore: ObservableObject {
     @Published private(set) var lastRefresh: Date?
     @Published var phoneTestResult: String?
     @Published private(set) var hookInstalled = false
+    @Published private(set) var reminders: ReminderSchedule
 
-    let config: AppConfig
+    private(set) var config: AppConfig
     private let reader: ClaudeFilesReader
     private let assembler: SessionAssembler
     private var planner: AlertPlanner
@@ -40,7 +41,9 @@ final class StatusStore: ObservableObject {
         self.config = config
         reader = ClaudeFilesReader(accounts: config.accounts)
         assembler = SessionAssembler(retention: config.retentionHours * 3600)
-        planner = AlertPlanner(reminderInterval: config.reminderMinutes.map { $0 * 60 })
+        let schedule = config.reminders ?? ReminderSchedule()
+        reminders = schedule
+        planner = AlertPlanner(schedule: schedule)
         ntfy = NtfyPublisher(config: config.ntfy)
         if let hex = config.needsInputColor, let color = Color(hex: hex) { Palette.needsInput = color }
         mac.requestPermission()
@@ -61,15 +64,30 @@ final class StatusStore: ObservableObject {
     }
 
     private func apply(_ new: [AgentSession], now: Date) {
-        for change in planner.changes(in: new, now: now) {
+        let plan = planner.plan(new, now: now)
+        for change in plan.changes {
             mac.send(change)
             ntfy.send(change)
+        }
+        if !plan.morningDigest.isEmpty {
+            mac.sendDigest(plan.morningDigest)
+            ntfy.sendDigest(plan.morningDigest)
         }
         if new != sessions { sessions = new }
         let hook = isHookInstalled()
         if hook != hookInstalled { hookInstalled = hook }
         lastRefresh = now
     }
+
+    /// Saved at once, so the settings window needs no "Save" button.
+    func updateReminders(_ schedule: ReminderSchedule) {
+        reminders = schedule
+        planner.schedule = schedule
+        config.reminders = schedule
+        config.save()
+    }
+
+    var isQuietNow: Bool { reminders.isQuiet(at: Date(), calendar: .current) }
 
     func sendPhoneTest() {
         phoneTestResult = "Wysyłam…"

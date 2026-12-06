@@ -1,4 +1,5 @@
 import Foundation
+import AgentStatusCore
 
 struct AccountConfig: Codable, Hashable, Sendable {
     var label: String
@@ -17,7 +18,10 @@ struct NtfyConfig: Codable {
 struct AppConfig: Codable {
     var accounts: [AccountConfig] = []
     var ntfy = NtfyConfig()
-    var reminderMinutes: Double? = 5
+    /// Replaced by `reminders`; still decoded so older config files load.
+    var reminderMinutes: Double?
+    /// When and how often to remind about waiting sessions; created on first launch.
+    var reminders: ReminderSchedule?
     var retentionHours: Double = 72
     var refreshSeconds: Double = 3
     /// Optional so configs written by older versions still decode.
@@ -42,6 +46,11 @@ struct AppConfig: Codable {
         var changed = false
         if config.accounts.isEmpty {
             config.accounts = detectAccounts()
+            changed = true
+        }
+        if config.reminders == nil {
+            config.reminders = ReminderSchedule()   // every 10 min, 07:00-22:00, quiet at night
+            config.reminderMinutes = nil
             changed = true
         }
         if config.ntfy.topic.isEmpty {

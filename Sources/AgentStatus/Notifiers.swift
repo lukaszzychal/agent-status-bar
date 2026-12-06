@@ -18,6 +18,13 @@ struct NtfyPublisher {
                 priority: change.to == .done ? 3 : 4, tags: [Self.tag(change.to)])
     }
 
+    /// One push after quiet hours with everything that still needs the author.
+    func sendDigest(_ sessions: [AgentSession]) {
+        guard config.enabled, !config.topic.isEmpty, !sessions.isEmpty else { return }
+        publish(title: MacNotifier.digestTitle(sessions), message: sessions.map { "• \($0.name)" }.joined(separator: "\n"),
+                priority: 4, tags: ["sunrise"])
+    }
+
     func sendTest(completion: @escaping (Bool) -> Void) {
         publish(title: "Agent Status: test", message: "Powiadomienia z Maca działają.", priority: 3,
                 tags: ["white_check_mark"], completion: completion)
@@ -73,6 +80,22 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate {
         center?.requestAuthorization(options: [.alert, .sound]) { _, error in
             if let error { NSLog("notification permission: \(error.localizedDescription)") }
         }
+    }
+
+    static func digestTitle(_ sessions: [AgentSession]) -> String {
+        let waiting = sessions.filter { $0.status == .needsInput }.count
+        let failed = sessions.filter { $0.status == .error }.count
+        let parts = [waiting > 0 ? "czeka na Ciebie: \(waiting)" : nil, failed > 0 ? "błąd: \(failed)" : nil].compactMap { $0 }
+        return "Dzień dobry: " + parts.joined(separator: ", ")
+    }
+
+    func sendDigest(_ sessions: [AgentSession]) {
+        guard let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = Self.digestTitle(sessions)
+        content.body = sessions.map { "• \($0.name)" }.joined(separator: "\n")
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: "digest-\(Date().timeIntervalSince1970)", content: content, trigger: nil))
     }
 
     func send(_ change: StatusChange) {
