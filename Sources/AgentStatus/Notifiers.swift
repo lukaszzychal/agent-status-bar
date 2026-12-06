@@ -65,6 +65,16 @@ struct NtfyPublisher {
 
 /// Banners in macOS Notification Centre. Needs the app bundle (scripts/build-app.sh).
 final class MacNotifier: NSObject, UNUserNotificationCenterDelegate {
+    /// Called when the author clicks a banner.
+    var onClick: (() -> Void)?
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let open = onClick
+        DispatchQueue.main.async { open?() }
+        completionHandler()
+    }
+
     /// Show banners even while the board window is in front.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {

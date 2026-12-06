@@ -2,16 +2,9 @@ import SwiftUI
 import AppKit
 import AgentStatusCore
 
-@main
-struct AgentStatusApp: App {
-    @NSApplicationDelegateAdaptor(MenuBarController.self) private var controller
-
-    init() {
-        if CommandLine.arguments.contains("--dump") { Self.dumpAndExit() }
-    }
-
-    /// `AgentStatus --dump`: prints what the app sees, for checking without the menu bar.
-    static func dumpAndExit() -> Never {
+/// `AgentStatus --dump`: prints what the app sees, for checking without the menu bar.
+enum DumpCommand {
+    static func run() -> Never {
         let config = AppConfig.load()
         let snap = ClaudeFilesReader(accounts: config.accounts).read()
         let sessions = SessionAssembler(retention: config.retentionHours * 3600)
@@ -26,11 +19,6 @@ struct AgentStatusApp: App {
         exit(0)
     }
 
-    /// The menu bar item and the board are AppKit (MenuBarController): SwiftUI's MenuBarExtra
-    /// cannot choose its place, and on a notched MacBook with a full bar a new item lands under the notch.
-    var body: some Scene {
-        Settings { EmptyView() }
-    }
 }
 
 /// One coloured dot for the most urgent state; a number only when something needs the author.

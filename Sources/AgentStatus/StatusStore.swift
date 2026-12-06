@@ -20,6 +20,12 @@ final class StatusStore: ObservableObject {
     private var planner: AlertPlanner
     private let ntfy: NtfyPublisher
     private let mac = MacNotifier()
+
+    /// What a click on a macOS notification opens (the board).
+    var onNotificationClick: (() -> Void)? {
+        get { mac.onClick }
+        set { mac.onClick = newValue }
+    }
     private var timer: Timer?
     private let queue = DispatchQueue(label: "agent-status.read", qos: .utility)
 

@@ -21,6 +21,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store = StatusStore()
+        store.onNotificationClick = { [weak self] in self?.showBoard() }
         Self.seedPosition()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.autosaveName = Self.autosaveName
@@ -68,6 +69,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             popover.contentViewController?.view.window?.makeKey()
         }
+    }
+
+    /// Opening the app again (Finder, Spotlight) shows the board instead of nothing.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showBoard()
+        return false
     }
 
     private func showReminderSettings() {
