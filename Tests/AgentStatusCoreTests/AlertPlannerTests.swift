@@ -2,48 +2,138 @@ import XCTest
 @testable import AgentStatusCore
 
 final class AlertPlannerTests: XCTestCase {
-    let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+    var calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }()
 
-    func session(_ id: String, _ status: SessionStatus) -> AgentSession {
-        AgentSession(id: id, name: id, project: "p", cwd: nil, accounts: ["k"], kind: .background,
-                     status: status, summary: "", updatedAt: t0, subagents: [])
+    /// Wednesday 2026-12-09 at the given UTC time.
+    func at(_ hour: Int, _ minute: Int = 0, dayOffset: Int = 0) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: 12, day: 9 + dayOffset, hour: hour, minute: minute))!
     }
 
+    func session(_ id: String, _ status: SessionStatus, updatedAt: Date? = nil) -> AgentSession {
+        AgentSession(id: id, name: id, project: "p", cwd: nil, accounts: ["k"], kind: .background,
+                     status: status, summary: "", updatedAt: updatedAt ?? at(12), subagents: [])
+    }
+
+    /// Fixed interval, no backoff, author treated as present unless a test says otherwise.
+    func planner(interval: Double = 5, backoff: Backoff? = nil, whenAway: AwayMode = .notify) -> AlertPlanner {
+        AlertPlanner(schedule: ReminderSchedule(intervalMinutes: interval, backoff: backoff, awayAfterMinutes: 30, whenAway: whenAway))
+    }
+
+    // MARK: transitions
+
     func test_firstRefresh_onlyRecordsState() {
-        var planner = AlertPlanner()
-        XCTAssertTrue(planner.changes(in: [session("a", .needsInput), session("b", .error)], now: t0).isEmpty)
+        var p = planner()
+        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error)], now: at(12)).isEmpty)
     }
 
     func test_runningToNeedsInput_andToDone_areAnnounced_butStartingToRunIsNot() {
-        var planner = AlertPlanner()
-        _ = planner.changes(in: [session("a", .running), session("b", .running), session("c", .done)], now: t0)
-        let changes = planner.changes(in: [session("a", .needsInput), session("b", .done), session("c", .running)], now: t0)
-        XCTAssertEqual(changes.map { "\($0.session.id):\($0.to)" }, ["a:needsInput", "b:done"])
+        var p = planner()
+        _ = p.plan([session("a", .running), session("b", .running), session("c", .done)], now: at(12))
+        let plan = p.plan([session("a", .needsInput), session("b", .done), session("c", .running)], now: at(12))
+        XCTAssertEqual(plan.changes.map { "\($0.session.id):\($0.to)" }, ["a:needsInput", "b:done"])
     }
 
     func test_newSessionAlreadyDone_isNotAnnounced_butNewWaitingOneIs() {
-        var planner = AlertPlanner()
-        _ = planner.changes(in: [], now: t0)
-        let changes = planner.changes(in: [session("old", .done), session("new", .needsInput)], now: t0)
-        XCTAssertEqual(changes.map(\.session.id), ["new"])
+        var p = planner()
+        _ = p.plan([], now: at(12))
+        let plan = p.plan([session("old", .done), session("new", .needsInput)], now: at(12))
+        XCTAssertEqual(plan.changes.map(\.session.id), ["new"])
     }
+
+    // MARK: reminders
 
     func test_waitingSession_isRemindedAfterInterval_onlyOncePerInterval() {
-        var planner = AlertPlanner(reminderInterval: 300)
-        _ = planner.changes(in: [session("a", .running)], now: t0)
-        _ = planner.changes(in: [session("a", .needsInput)], now: t0)
-        XCTAssertTrue(planner.changes(in: [session("a", .needsInput)], now: t0.addingTimeInterval(299)).isEmpty)
-        let reminder = planner.changes(in: [session("a", .needsInput)], now: t0.addingTimeInterval(300))
-        XCTAssertEqual(reminder.map(\.isReminder), [true])
-        XCTAssertTrue(planner.changes(in: [session("a", .needsInput)], now: t0.addingTimeInterval(400)).isEmpty)
+        var p = planner(interval: 10)
+        _ = p.plan([session("a", .running)], now: at(12))
+        _ = p.plan([session("a", .needsInput)], now: at(12))
+        XCTAssertTrue(p.plan([session("a", .needsInput)], now: at(12, 9)).isEmpty)
+        XCTAssertEqual(p.plan([session("a", .needsInput)], now: at(12, 10)).changes.map(\.isReminder), [true])
+        XCTAssertTrue(p.plan([session("a", .needsInput)], now: at(12, 15)).isEmpty)
     }
 
-    func test_noReminders_whenDisabled() {
-        var planner = AlertPlanner(reminderInterval: nil)
-        _ = planner.changes(in: [session("a", .running)], now: t0)
-        _ = planner.changes(in: [session("a", .needsInput)], now: t0)
-        XCTAssertTrue(planner.changes(in: [session("a", .needsInput)], now: t0.addingTimeInterval(9999)).isEmpty)
+    func test_noReminders_whenIntervalIsZero() {
+        var p = planner(interval: 0)
+        _ = p.plan([session("a", .running)], now: at(12))
+        _ = p.plan([session("a", .needsInput)], now: at(12))
+        XCTAssertTrue(p.plan([session("a", .needsInput)], now: at(18)).isEmpty)
     }
+
+    func test_backoff_doublesIntervalEveryHour_upToMax() {
+        let schedule = ReminderSchedule(intervalMinutes: 10, backoff: Backoff(afterMinutes: 60, factor: 2, maxMinutes: 60))
+        func minutes(_ now: Date) -> Double? { schedule.reminderInterval(waitingSince: at(8), countFrom: nil, now: now).map { $0 / 60 } }
+        XCTAssertEqual(minutes(at(8, 30)), 10)
+        XCTAssertEqual(minutes(at(9, 30)), 20)
+        XCTAssertEqual(minutes(at(10, 30)), 40)
+        XCTAssertEqual(minutes(at(14)), 60, "capped at maxMinutes")
+    }
+
+    func test_backoff_restartsWhenAuthorComesBack() {
+        let schedule = ReminderSchedule(intervalMinutes: 10, backoff: Backoff())
+        XCTAssertEqual(schedule.reminderInterval(waitingSince: at(8), countFrom: at(14), now: at(14, 30)), 600)
+    }
+
+    // MARK: presence
+
+    func test_away_withNotify_keepsReminding() {
+        var p = planner(interval: 10, whenAway: .notify)
+        let away = Presence(lastActivity: at(9))
+        _ = p.plan([session("a", .running)], presence: away, now: at(12))
+        XCTAssertEqual(p.plan([session("a", .needsInput)], presence: away, now: at(12)).changes.count, 1)
+        XCTAssertEqual(p.plan([session("a", .needsInput)], presence: away, now: at(12, 10)).changes.map(\.isReminder), [true])
+    }
+
+    func test_away_withQuiet_ringsNothing_thenOneDigestOnReturn() {
+        var p = planner(interval: 10, whenAway: .quiet)
+        let here = Presence(lastActivity: at(21))
+        _ = p.plan([session("a", .running), session("b", .running), session("c", .running)], presence: here, now: at(21))
+        // Gone to bed (or to a shift): a starts waiting, b fails, c waits and is answered from the phone later.
+        let gone = Presence(lastActivity: at(21))
+        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error), session("c", .needsInput)], presence: gone, now: at(23)).isEmpty)
+        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error), session("c", .done)], presence: gone, now: at(14, dayOffset: 1)).isEmpty)
+        // Back at the Mac.
+        let back = Presence(lastActivity: at(14, 5, dayOffset: 1))
+        let plan = p.plan([session("a", .needsInput), session("b", .error), session("c", .done)], presence: back, now: at(14, 6, dayOffset: 1))
+        XCTAssertEqual(plan.digest.map(\.id), ["a", "b"])
+        XCTAssertTrue(plan.changes.isEmpty)
+        // The digest counts as the announcement: the next reminder comes one interval later.
+        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error)], presence: back, now: at(14, 10, dayOffset: 1)).isEmpty)
+        XCTAssertEqual(p.plan([session("a", .needsInput), session("b", .error)], presence: back, now: at(14, 16, dayOffset: 1))
+            .changes.map(\.isReminder), [true])
+    }
+
+    func test_promptFromPhone_countsAsBeingBack() {
+        var p = planner(interval: 10, whenAway: .quiet)
+        _ = p.plan([session("a", .running)], presence: Presence(lastActivity: at(8)), now: at(8))
+        XCTAssertTrue(p.plan([session("a", .needsInput)], presence: Presence(lastActivity: at(8)), now: at(12)).isEmpty)
+        // The author writes to Claude from the phone: lastActivity is that prompt.
+        XCTAssertEqual(p.plan([session("a", .needsInput)], presence: Presence(lastActivity: at(12, 1)), now: at(12, 2)).digest.map(\.id), ["a"])
+    }
+
+    func test_muteForHours_silencesEvenWhenPresent_thenDigest() {
+        var p = planner(interval: 10)
+        let here = Presence(lastActivity: at(12), mutedUntil: at(13))
+        _ = p.plan([session("a", .running)], presence: here, now: at(12))
+        XCTAssertTrue(p.plan([session("a", .needsInput)], presence: Presence(lastActivity: at(12, 30), mutedUntil: at(13)), now: at(12, 30)).isEmpty)
+        let after = p.plan([session("a", .needsInput)], presence: Presence(lastActivity: at(13), mutedUntil: at(13)), now: at(13))
+        XCTAssertEqual(after.digest.map(\.id), ["a"])
+    }
+
+    func test_muteUntilReturn_endsWithFirstActivityAfterMuting() {
+        let muted = Presence(lastActivity: at(22), mutedUntilReturnSince: at(22))
+        XCTAssertTrue(muted.isMuted(now: at(23)))
+        XCTAssertFalse(Presence(lastActivity: at(9, dayOffset: 1), mutedUntilReturnSince: at(22)).isMuted(now: at(9, dayOffset: 1)))
+    }
+
+    func test_noActivityKnown_meansAway() {
+        XCTAssertTrue(Presence().isAway(now: at(12), after: 30))
+        XCTAssertFalse(Presence(lastActivity: at(11, 45)).isAway(now: at(12), after: 30))
+    }
+
+    // MARK: menu bar
 
     func test_menuBarSummary_picksMostUrgent_andCountsAttention() {
         let summary = MenuBarSummary([session("a", .running), session("b", .error), session("c", .done), session("d", .needsInput)])
@@ -56,9 +146,9 @@ final class AlertPlannerTests: XCTestCase {
     }
 
     func test_boardLane_movesOldDoneSessionsToDormant_butNeverWaitingOnes() {
+        let t0 = at(12)
         func aged(_ status: SessionStatus, hours: Double) -> AgentSession {
-            AgentSession(id: "x", name: "x", project: "p", cwd: nil, accounts: [], kind: .background, status: status,
-                         summary: "", updatedAt: t0.addingTimeInterval(-hours * 3600), subagents: [])
+            session("x", status, updatedAt: t0.addingTimeInterval(-hours * 3600))
         }
         let six = 6.0 * 3600
         XCTAssertEqual(BoardLane.of(aged(.done, hours: 2), now: t0, dormantAfter: six), .done)

@@ -18,6 +18,8 @@ struct ClaudeFilesReader: Sendable {
         var lastReplies: [String: String]
         var lastActivity: [String: Date]
         var titles: [String: TranscriptTitles]
+        /// Newest prompt the author sent to any session, from any device.
+        var lastPrompt: Date?
     }
 
     func read() -> Snapshot {
@@ -44,8 +46,10 @@ struct ClaudeFilesReader: Sendable {
             }
         }
         snaps.append(AccountSnapshot(account: "Desktop", subagents: subagents, desktop: desktop))
-        return Snapshot(accounts: snaps, hookEvents: readHookEvents(), lastReplies: lastReplies, lastActivity: lastActivity,
-                        titles: titles)
+        let hooks = readHookEvents()
+        let lastPrompt = hooks.filter { $0.event == "prompt" }.compactMap(\.at).max().map { Date(timeIntervalSince1970: $0) }
+        return Snapshot(accounts: snaps, hookEvents: hooks, lastReplies: lastReplies, lastActivity: lastActivity,
+                        titles: titles, lastPrompt: lastPrompt)
     }
 
     private func readAccount(_ account: AccountConfig) -> AccountSnapshot {

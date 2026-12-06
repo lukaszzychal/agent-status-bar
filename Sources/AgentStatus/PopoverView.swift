@@ -6,12 +6,14 @@ import AgentStatusCore
 struct PopoverView: View {
     @ObservedObject var store: StatusStore
     var openBoard: () -> Void = {}
+    var openReminders: () -> Void = {}
     @State private var showPhone = false
     @State private var listHeight: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
+            presenceRow
             if !store.hookInstalled {
                 Label {
                     Text("Okienka z prośbą o zgodę nie są wykrywane. Uruchom scripts/install-hooks.sh.")
@@ -56,8 +58,35 @@ struct PopoverView: View {
             Text("Agenci").font(.headline)
             Spacer()
             let s = store.summary
-            legend(.needsInput, s.attentionCount)
+            // Same counters as the menu bar: waiting, error, running.
+            legend(.needsInput, s.waitingCount)
+            legend(.error, s.errorCount)
             legend(.running, s.runningCount)
+        }
+    }
+
+    /// Where the author is and a one-click mute, e.g. before sleep or a shift.
+    private var presenceRow: some View {
+        HStack(spacing: 6) {
+            Image(systemName: store.isQuietNow ? "bell.slash.fill" : "bell.fill")
+                .foregroundStyle(.secondary).font(.caption)
+            Text(PresenceText.now(store)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            Menu(store.presence.isMuted(now: Date()) ? "Wyciszone" : "Wycisz") {
+                Button("Na 1 godzinę") { store.mute(hours: 1) }
+                Button("Na 4 godziny") { store.mute(hours: 4) }
+                Button("Na 8 godzin") { store.mute(hours: 8) }
+                Button("Na 12 godzin") { store.mute(hours: 12) }
+                Button("Do mojego powrotu") { store.mute(hours: nil) }
+                if store.presence.isMuted(now: Date()) {
+                    Divider()
+                    Button("Wyłącz wyciszenie") { store.unmute() }
+                }
+            }
+            .menuStyle(.borderlessButton)
+            .focusEffectDisabled()   // no focus ring when the popover opens
+            .fixedSize()
+            .font(.caption)
         }
     }
 
@@ -66,7 +95,7 @@ struct PopoverView: View {
             StatusDot(status: status, size: 7)
             Text("\(count)").font(.caption).monospacedDigit()
         }
-        .help(status == .running ? "W trakcie" : "Czeka na Ciebie lub błąd")
+        .help(status.label)
     }
 
     private var phonePanel: some View {
@@ -85,6 +114,7 @@ struct PopoverView: View {
                 Button("Wyślij test") { store.sendPhoneTest() }.controlSize(.small)
                 if let result = store.phoneTestResult { Text(result).font(.caption).foregroundStyle(.secondary) }
             }
+            Button("Przypomnienia i nieobecność…") { openReminders() }.controlSize(.small)
             Toggle("Uruchamiaj przy logowaniu", isOn: Binding(get: { store.launchesAtLogin },
                                                               set: { store.setLaunchAtLogin($0) }))
                 .font(.caption).toggleStyle(.checkbox)

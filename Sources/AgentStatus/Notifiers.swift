@@ -18,6 +18,13 @@ struct NtfyPublisher {
                 priority: change.to == .done ? 3 : 4, tags: [Self.tag(change.to)])
     }
 
+    /// One push after quiet hours with everything that still needs the author.
+    func sendDigest(_ sessions: [AgentSession]) {
+        guard config.enabled, !config.topic.isEmpty, !sessions.isEmpty else { return }
+        publish(title: MacNotifier.digestTitle(sessions), message: sessions.map { "• \($0.name)" }.joined(separator: "\n"),
+                priority: 4, tags: ["bell"])
+    }
+
     func sendTest(completion: @escaping (Bool) -> Void) {
         publish(title: "Agent Status: test", message: "Powiadomienia z Maca działają.", priority: 3,
                 tags: ["white_check_mark"], completion: completion)
@@ -48,7 +55,7 @@ struct NtfyPublisher {
     /// ntfy turns these tag names into emoji.
     static func tag(_ status: SessionStatus) -> String {
         switch status {
-        case .needsInput: return "orange_circle"
+        case .needsInput: return "yellow_circle"   // same yellow as the menu bar
         case .error: return "red_circle"
         case .running: return "large_blue_circle"
         case .done: return "green_circle"
@@ -58,6 +65,16 @@ struct NtfyPublisher {
 
 /// Banners in macOS Notification Centre. Needs the app bundle (scripts/build-app.sh).
 final class MacNotifier: NSObject, UNUserNotificationCenterDelegate {
+    /// Called when the author clicks a banner.
+    var onClick: (() -> Void)?
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let open = onClick
+        DispatchQueue.main.async { open?() }
+        completionHandler()
+    }
+
     /// Show banners even while the board window is in front.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
@@ -73,6 +90,22 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate {
         center?.requestAuthorization(options: [.alert, .sound]) { _, error in
             if let error { NSLog("notification permission: \(error.localizedDescription)") }
         }
+    }
+
+    static func digestTitle(_ sessions: [AgentSession]) -> String {
+        let waiting = sessions.filter { $0.status == .needsInput }.count
+        let failed = sessions.filter { $0.status == .error }.count
+        let parts = [waiting > 0 ? "czeka na Ciebie: \(waiting)" : nil, failed > 0 ? "błąd: \(failed)" : nil].compactMap { $0 }
+        return "Podsumowanie: " + parts.joined(separator: ", ")
+    }
+
+    func sendDigest(_ sessions: [AgentSession]) {
+        guard let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = Self.digestTitle(sessions)
+        content.body = sessions.map { "• \($0.name)" }.joined(separator: "\n")
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: "digest-\(Date().timeIntervalSince1970)", content: content, trigger: nil))
     }
 
     func send(_ change: StatusChange) {

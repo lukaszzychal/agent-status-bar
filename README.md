@@ -8,7 +8,8 @@ A macOS menu bar app that shows what your Claude Code sessions are doing, so you
 - **Board** (separate window): a Kanban with *W trakcie / Czeka na Ciebie / Zrobione / Błąd / Uśpione* columns; subagents are listed inside their parent's card, each with its own dot.
   Finished sessions with no message for `dormantAfterHours` (default 6) move to the narrow *Uśpione* column and out of the popover; resuming one brings it back to *W trakcie*. Waiting sessions never go dormant, except a job whose process ended more than `retentionHours` ago: it moves to *Uśpione* marked „Czekało na Ciebie”, without reminders.
   Activity time is the last message in the transcript, not the file dates Claude rewrites in the background.
-- **Notifications**: macOS banners, plus phone pushes through [ntfy](https://ntfy.sh) for "waiting" and "error" (and optionally "done"). A session still waiting is announced again every 5 minutes.
+- **Notifications**: macOS banners, plus phone pushes through [ntfy](https://ntfy.sh) for "waiting" and "error" (and optionally "done"). A session still waiting is announced again every 10 minutes, less often the longer it waits (×2 each hour, at most hourly), back to 10 minutes when you return.
+  No clock hours: it follows your activity (keyboard or mouse on the Mac, or a prompt to Claude from any device). After 30 minutes without activity you are "away", and away can mean *notify* (phone) or *quiet* (one summary when you are back). The popover also has a one-click mute: 1/4/8/12 hours or until you are back. Settings: popover → *Telefon i ustawienia* → *Przypomnienia i nieobecność…*.
 - **Several Claude accounts**: every `~/.claude*` config dir is read; a session seen by two accounts (shared `projects/`) appears once. Its name comes from the shared transcript (`/rename` title, agent name, AI title) unless it was renamed by hand, because the other account often has only a name made from the folder (`portfolio360-f9`).
 - **Claude Desktop** (Code tab) sessions are read too, from their post-turn summaries; the hook adds "working" and permission prompts.
 - Click a row in the popover to see its full text; the board always shows full text.
@@ -59,6 +60,15 @@ These are Claude Code internals and may change; every field is optional and unkn
 swift test                                  # domain tests (AgentStatusCore)
 swift run AgentStatus --dump                # print what the app sees, no UI
 ```
+
+### Demo mode (screenshots and video)
+
+```sh
+scripts/build-app.sh
+open -n "build/Agent Status.app" --args --demo --demo-backdrop --open-board
+```
+
+`--demo` replaces Claude's files with made-up sessions whose story plays out by itself (a session starts waiting after 12 s, is answered at 30 s, another one finishes at 42 s). Nothing is saved and no phone push goes out unless `--demo-ntfy` is given. Extra flags: `--demo-backdrop` (plain background over your windows), `--open-popover`, `--open-board`, `--open-reminders`, `--demo-tour` (popover, then the board after 21 s).
 
 `AgentStatusCore` is pure (mapping, merging accounts, deciding notifications) and fully unit-tested; file reading, ntfy and SwiftUI live in `AgentStatus`.
 
