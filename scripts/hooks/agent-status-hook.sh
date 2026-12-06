@@ -2,7 +2,8 @@
 # Claude Code hook (CLI and Claude Desktop). Claude does not store "waiting for your permission",
 # so this writes it to ~/.agent-status/events/<session_id>.json for the menu bar app.
 #   PermissionRequest, Notification (permission prompt) -> needs_input
-#   UserPromptSubmit, PostToolUse(Failure), PermissionDenied -> working
+#   UserPromptSubmit -> prompt (the author is active; also means working)
+#   PostToolUse(Failure), PermissionDenied -> working
 #   Stop -> idle, SessionEnd -> remove the file
 # Prints nothing, so it never answers a permission request on the author's behalf.
 # Must never block or fail Claude: every error is swallowed and the exit code is always 0.
@@ -24,6 +25,7 @@ case "$evt" in
   Notification) kind="needs_input" ;;
   SessionEnd)   rm -f "$dir/$sid.json"; exit 0 ;;
   Stop)         kind="idle" ;;
+  UserPromptSubmit) kind="prompt" ;;
   *)            kind="working" ;;
 esac
 

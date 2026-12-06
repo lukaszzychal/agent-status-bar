@@ -75,7 +75,7 @@ public struct SessionAssembler: Sendable {
             // agent works again. A busy process (or a later "working" from our hook) wins; a real
             // permission prompt is caught by the hook check below.
             let processBusy = Self.status(forLiveStatus: p.live?.status) == .running
-            let hookWorkingLater = hook?.event == "working" && (hook?.at ?? 0) > (Self.parseISO(job.updatedAt)?.timeIntervalSince1970 ?? .infinity)
+            let hookWorkingLater = Self.isWorking(hook) && (hook?.at ?? 0) > (Self.parseISO(job.updatedAt)?.timeIntervalSince1970 ?? .infinity)
             if status == .needsInput, isAlive, processBusy || hookWorkingLater {
                 status = .running
             }
@@ -87,7 +87,7 @@ public struct SessionAssembler: Sendable {
             status = Self.status(forDesktopCategory: desk.statusCategory)
             summary = desk.statusDetail ?? lastReply ?? ""
             // The post-turn summary describes the previous turn; our hook knows a new one has started.
-            if hook?.event == "working", let at = hook?.at, now.timeIntervalSince1970 - at < staleAfter {
+            if Self.isWorking(hook), let at = hook?.at, now.timeIntervalSince1970 - at < staleAfter {
                 status = .running
             }
         } else {
@@ -132,6 +132,9 @@ public struct SessionAssembler: Sendable {
         default: return .running
         }
     }
+
+    /// "prompt" is written when the author sends a message, which also starts work.
+    static func isWorking(_ hook: HookEventRecord?) -> Bool { hook?.event == "working" || hook?.event == "prompt" }
 
     public static func status(forDesktopCategory category: String?) -> SessionStatus {
         switch category?.lowercased() {

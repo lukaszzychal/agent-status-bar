@@ -22,7 +22,7 @@ struct NtfyPublisher {
     func sendDigest(_ sessions: [AgentSession]) {
         guard config.enabled, !config.topic.isEmpty, !sessions.isEmpty else { return }
         publish(title: MacNotifier.digestTitle(sessions), message: sessions.map { "• \($0.name)" }.joined(separator: "\n"),
-                priority: 4, tags: ["sunrise"])
+                priority: 4, tags: ["bell"])
     }
 
     func sendTest(completion: @escaping (Bool) -> Void) {
@@ -86,7 +86,7 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate {
         let waiting = sessions.filter { $0.status == .needsInput }.count
         let failed = sessions.filter { $0.status == .error }.count
         let parts = [waiting > 0 ? "czeka na Ciebie: \(waiting)" : nil, failed > 0 ? "błąd: \(failed)" : nil].compactMap { $0 }
-        return "Dzień dobry: " + parts.joined(separator: ", ")
+        return "Podsumowanie: " + parts.joined(separator: ", ")
     }
 
     func sendDigest(_ sessions: [AgentSession]) {

@@ -18,11 +18,9 @@ final class AlertPlannerTests: XCTestCase {
                      status: status, summary: "", updatedAt: updatedAt ?? at(12), subagents: [])
     }
 
-    /// Always active, fixed interval, no backoff: isolates transition logic from the schedule.
-    func planner(interval: Double = 5, backoff: Backoff? = nil, days: [String: String]? = nil) -> AlertPlanner {
-        let allDay = Dictionary(uniqueKeysWithValues: Weekday.allCases.map { ($0.rawValue, "00:00-24:00") })
-        return AlertPlanner(schedule: ReminderSchedule(intervalMinutes: interval, backoff: backoff, days: days ?? allDay),
-                            calendar: calendar)
+    /// Fixed interval, no backoff, author treated as present unless a test says otherwise.
+    func planner(interval: Double = 5, backoff: Backoff? = nil, whenAway: AwayMode = .notify) -> AlertPlanner {
+        AlertPlanner(schedule: ReminderSchedule(intervalMinutes: interval, backoff: backoff, awayAfterMinutes: 30, whenAway: whenAway))
     }
 
     // MARK: transitions
@@ -65,61 +63,74 @@ final class AlertPlannerTests: XCTestCase {
     }
 
     func test_backoff_doublesIntervalEveryHour_upToMax() {
-        let schedule = ReminderSchedule(intervalMinutes: 10, backoff: Backoff(afterMinutes: 60, factor: 2, maxMinutes: 60),
-                                        days: ["wed": "07:00-22:00"])
-        let since = at(8)
-        func minutes(_ now: Date) -> Double? { schedule.reminderInterval(waitingSince: since, now: now, calendar: calendar).map { $0 / 60 } }
+        let schedule = ReminderSchedule(intervalMinutes: 10, backoff: Backoff(afterMinutes: 60, factor: 2, maxMinutes: 60))
+        func minutes(_ now: Date) -> Double? { schedule.reminderInterval(waitingSince: at(8), countFrom: nil, now: now).map { $0 / 60 } }
         XCTAssertEqual(minutes(at(8, 30)), 10)
         XCTAssertEqual(minutes(at(9, 30)), 20)
         XCTAssertEqual(minutes(at(10, 30)), 40)
         XCTAssertEqual(minutes(at(14)), 60, "capped at maxMinutes")
     }
 
-    func test_backoff_restartsWithEachDaysWindow() {
-        let schedule = ReminderSchedule(intervalMinutes: 10, backoff: Backoff(), days: ["wed": "07:00-22:00", "thu": "07:00-22:00"])
-        let waitingSinceYesterday = at(8)
-        let nextMorning = at(7, 30, dayOffset: 1)
-        XCTAssertEqual(schedule.reminderInterval(waitingSince: waitingSinceYesterday, now: nextMorning, calendar: calendar), 600)
+    func test_backoff_restartsWhenAuthorComesBack() {
+        let schedule = ReminderSchedule(intervalMinutes: 10, backoff: Backoff())
+        XCTAssertEqual(schedule.reminderInterval(waitingSince: at(8), countFrom: at(14), now: at(14, 30)), 600)
     }
 
-    // MARK: quiet hours
+    // MARK: presence
 
-    func test_nothingRingsAtNight_thenOneMorningDigestOfWhatStillWaits() {
-        var p = AlertPlanner(schedule: ReminderSchedule(intervalMinutes: 10, days: ["wed": "07:00-22:00", "thu": "07:00-22:00"]),
-                             calendar: calendar)
-        _ = p.plan([session("a", .running), session("b", .running), session("c", .running)], now: at(21))
-        // Night: a starts waiting, b fails, c starts waiting and is answered before morning.
-        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error), session("c", .needsInput)], now: at(23)).isEmpty)
-        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error), session("c", .running)], now: at(3, dayOffset: 1)).isEmpty)
-        // Morning.
-        let morning = p.plan([session("a", .needsInput), session("b", .error), session("c", .done)], now: at(7, 1, dayOffset: 1))
-        XCTAssertEqual(morning.morningDigest.map(\.id), ["a", "b"])
-        XCTAssertTrue(morning.changes.isEmpty)
+    func test_away_withNotify_keepsReminding() {
+        var p = planner(interval: 10, whenAway: .notify)
+        let away = Presence(lastActivity: at(9))
+        _ = p.plan([session("a", .running)], presence: away, now: at(12))
+        XCTAssertEqual(p.plan([session("a", .needsInput)], presence: away, now: at(12)).changes.count, 1)
+        XCTAssertEqual(p.plan([session("a", .needsInput)], presence: away, now: at(12, 10)).changes.map(\.isReminder), [true])
+    }
+
+    func test_away_withQuiet_ringsNothing_thenOneDigestOnReturn() {
+        var p = planner(interval: 10, whenAway: .quiet)
+        let here = Presence(lastActivity: at(21))
+        _ = p.plan([session("a", .running), session("b", .running), session("c", .running)], presence: here, now: at(21))
+        // Gone to bed (or to a shift): a starts waiting, b fails, c waits and is answered from the phone later.
+        let gone = Presence(lastActivity: at(21))
+        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error), session("c", .needsInput)], presence: gone, now: at(23)).isEmpty)
+        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error), session("c", .done)], presence: gone, now: at(14, dayOffset: 1)).isEmpty)
+        // Back at the Mac.
+        let back = Presence(lastActivity: at(14, 5, dayOffset: 1))
+        let plan = p.plan([session("a", .needsInput), session("b", .error), session("c", .done)], presence: back, now: at(14, 6, dayOffset: 1))
+        XCTAssertEqual(plan.digest.map(\.id), ["a", "b"])
+        XCTAssertTrue(plan.changes.isEmpty)
         // The digest counts as the announcement: the next reminder comes one interval later.
-        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error), session("c", .done)], now: at(7, 5, dayOffset: 1)).isEmpty)
-        XCTAssertEqual(p.plan([session("a", .needsInput), session("b", .error), session("c", .done)], now: at(7, 11, dayOffset: 1))
+        XCTAssertTrue(p.plan([session("a", .needsInput), session("b", .error)], presence: back, now: at(14, 10, dayOffset: 1)).isEmpty)
+        XCTAssertEqual(p.plan([session("a", .needsInput), session("b", .error)], presence: back, now: at(14, 16, dayOffset: 1))
             .changes.map(\.isReminder), [true])
     }
 
-    func test_offDay_isQuietAllDay_andTyposFallBackToDefaultWindow() {
-        let schedule = ReminderSchedule(days: ["wed": "off", "thu": "7-22"])
-        XCTAssertTrue(schedule.isQuiet(at: at(12), calendar: calendar))
-        XCTAssertFalse(schedule.isQuiet(at: at(12, dayOffset: 1), calendar: calendar), "unreadable window -> default 07:00-22:00")
-        XCTAssertTrue(schedule.isQuiet(at: at(23, dayOffset: 1), calendar: calendar))
+    func test_promptFromPhone_countsAsBeingBack() {
+        var p = planner(interval: 10, whenAway: .quiet)
+        _ = p.plan([session("a", .running)], presence: Presence(lastActivity: at(8)), now: at(8))
+        XCTAssertTrue(p.plan([session("a", .needsInput)], presence: Presence(lastActivity: at(8)), now: at(12)).isEmpty)
+        // The author writes to Claude from the phone: lastActivity is that prompt.
+        XCTAssertEqual(p.plan([session("a", .needsInput)], presence: Presence(lastActivity: at(12, 1)), now: at(12, 2)).digest.map(\.id), ["a"])
     }
 
-    func test_windowParsing() {
-        XCTAssertEqual(DayWindow("08:30-17:00")?.text, "08:30-17:00")
-        XCTAssertNotNil(DayWindow("00:00-24:00"))
-        XCTAssertNil(DayWindow("22:00-07:00"), "over midnight is not supported")
-        XCTAssertNil(DayWindow("off"))
-        XCTAssertNil(ClockTime("25:00"))
+    func test_muteForHours_silencesEvenWhenPresent_thenDigest() {
+        var p = planner(interval: 10)
+        let here = Presence(lastActivity: at(12), mutedUntil: at(13))
+        _ = p.plan([session("a", .running)], presence: here, now: at(12))
+        XCTAssertTrue(p.plan([session("a", .needsInput)], presence: Presence(lastActivity: at(12, 30), mutedUntil: at(13)), now: at(12, 30)).isEmpty)
+        let after = p.plan([session("a", .needsInput)], presence: Presence(lastActivity: at(13), mutedUntil: at(13)), now: at(13))
+        XCTAssertEqual(after.digest.map(\.id), ["a"])
     }
 
-    func test_weekdayMapping() {
-        XCTAssertEqual(Weekday(calendarWeekday: 1), .sun)
-        XCTAssertEqual(Weekday(calendarWeekday: 2), .mon)
-        XCTAssertEqual(Weekday(calendarWeekday: calendar.component(.weekday, from: at(12))), .wed)
+    func test_muteUntilReturn_endsWithFirstActivityAfterMuting() {
+        let muted = Presence(lastActivity: at(22), mutedUntilReturnSince: at(22))
+        XCTAssertTrue(muted.isMuted(now: at(23)))
+        XCTAssertFalse(Presence(lastActivity: at(9, dayOffset: 1), mutedUntilReturnSince: at(22)).isMuted(now: at(9, dayOffset: 1)))
+    }
+
+    func test_noActivityKnown_meansAway() {
+        XCTAssertTrue(Presence().isAway(now: at(12), after: 30))
+        XCTAssertFalse(Presence(lastActivity: at(11, 45)).isAway(now: at(12), after: 30))
     }
 
     // MARK: menu bar

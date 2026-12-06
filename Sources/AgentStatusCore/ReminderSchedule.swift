@@ -1,60 +1,7 @@
 import Foundation
 
-/// "07:30"; "24:00" is allowed as the end of a day.
-public struct ClockTime: Comparable, Hashable, Sendable {
-    public let hour: Int
-    public let minute: Int
-
-    public init?(hour: Int, minute: Int) {
-        guard (0...23).contains(hour) && (0...59).contains(minute) || (hour == 24 && minute == 0) else { return nil }
-        self.hour = hour
-        self.minute = minute
-    }
-
-    public init?(_ text: String) {
-        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":")
-        guard parts.count == 2, let h = Int(parts[0]), let m = Int(parts[1]) else { return nil }
-        self.init(hour: h, minute: m)
-    }
-
-    public var minutesOfDay: Int { hour * 60 + minute }
-    public var text: String { String(format: "%02d:%02d", hour, minute) }
-
-    public static func < (a: ClockTime, b: ClockTime) -> Bool { a.minutesOfDay < b.minutesOfDay }
-}
-
-/// Hours of one day when notifications may ring, e.g. "07:00-22:00". Outside them it is quiet.
-public struct DayWindow: Equatable, Sendable {
-    public let start: ClockTime
-    public let end: ClockTime
-
-    public init?(start: ClockTime, end: ClockTime) {
-        guard start < end else { return nil }   // windows over midnight are not supported: split the days instead
-        self.start = start
-        self.end = end
-    }
-
-    /// "07:00-22:00"; "off" (or anything unreadable) gives nil.
-    public init?(_ text: String) {
-        let parts = text.split(separator: "-")
-        guard parts.count == 2, let s = ClockTime(String(parts[0])), let e = ClockTime(String(parts[1])) else { return nil }
-        self.init(start: s, end: e)
-    }
-
-    public var text: String { "\(start.text)-\(end.text)" }
-}
-
-public enum Weekday: String, CaseIterable, Codable, Sendable {
-    case mon, tue, wed, thu, fri, sat, sun
-
-    /// `Calendar.component(.weekday)` counts from Sunday = 1.
-    public init(calendarWeekday: Int) {
-        self = [.sun, .mon, .tue, .wed, .thu, .fri, .sat][(calendarWeekday - 1 + 7) % 7]
-    }
-}
-
 /// After the author has ignored a waiting session for a while, remind less often.
-/// The count restarts with each day's window.
+/// The count restarts whenever the author comes back.
 public struct Backoff: Codable, Equatable, Sendable {
     /// Every this many minutes of waiting, the interval is multiplied by `factor`.
     public var afterMinutes: Double = 60
@@ -67,62 +14,74 @@ public struct Backoff: Codable, Equatable, Sendable {
     }
 }
 
-/// When and how often to remind about sessions that wait for the author.
-/// Stored in config.json as plain text so it stays editable by hand:
-/// `"days": {"mon": "07:00-22:00", ..., "sun": "off"}`.
+/// What happens while the author is away from the Mac.
+public enum AwayMode: String, Codable, CaseIterable, Sendable {
+    /// Keep reminding (on the phone), with backoff.
+    case notify
+    /// Ring nothing; one summary when the author is back.
+    case quiet
+}
+
+/// How often to remind about waiting sessions, and what to do while the author is away.
+/// No clock hours: shift work, days off and nights differ too much, so it follows activity.
 public struct ReminderSchedule: Codable, Equatable, Sendable {
     /// 0 turns repeated reminders off (the first notification still comes).
     public var intervalMinutes: Double = 10
     public var backoff: Backoff? = Backoff()
-    /// Per weekday: "HH:MM-HH:MM" or "off" for a fully quiet day.
-    public var days: [String: String] = Dictionary(uniqueKeysWithValues: Weekday.allCases.map { ($0.rawValue, ReminderSchedule.defaultWindowText) })
+    /// No input on the Mac and no prompt to Claude for this long = the author is away.
+    public var awayAfterMinutes: Double = 30
+    public var whenAway: AwayMode = .notify
 
-    public static let defaultWindowText = "07:00-22:00"
+    public init(intervalMinutes: Double = 10, backoff: Backoff? = Backoff(), awayAfterMinutes: Double = 30,
+                whenAway: AwayMode = .notify) {
+        self.intervalMinutes = intervalMinutes
+        self.backoff = backoff
+        self.awayAfterMinutes = awayAfterMinutes
+        self.whenAway = whenAway
+    }
 
     /// Missing keys keep their defaults, so a hand-edited config with one field left out still loads.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         intervalMinutes = (try? c.decodeIfPresent(Double.self, forKey: .intervalMinutes)) ?? 10
         backoff = (try? c.decodeIfPresent(Backoff.self, forKey: .backoff)) ?? nil
-        if let d = try? c.decodeIfPresent([String: String].self, forKey: .days) { days = d }
+        awayAfterMinutes = (try? c.decodeIfPresent(Double.self, forKey: .awayAfterMinutes)) ?? 30
+        whenAway = (try? c.decodeIfPresent(AwayMode.self, forKey: .whenAway)) ?? .notify
     }
 
-    public init(intervalMinutes: Double = 10, backoff: Backoff? = Backoff(), days: [String: String]? = nil) {
-        self.intervalMinutes = intervalMinutes
-        self.backoff = backoff
-        if let days { self.days = days }
-    }
-
-    /// The window for a weekday. "off" means quiet all day; a typo falls back to the default
-    /// rather than silencing a whole day by accident. A missing day uses the default too.
-    public func window(for day: Weekday) -> DayWindow? {
-        guard let text = days[day.rawValue]?.trimmingCharacters(in: .whitespaces) else { return DayWindow(Self.defaultWindowText) }
-        if text.lowercased() == "off" { return nil }
-        return DayWindow(text) ?? DayWindow(Self.defaultWindowText)
-    }
-
-    /// Today's window as dates, or nil on a quiet day.
-    public func activeWindow(on date: Date, calendar: Calendar) -> (start: Date, end: Date)? {
-        guard let window = window(for: Weekday(calendarWeekday: calendar.component(.weekday, from: date))) else { return nil }
-        let midnight = calendar.startOfDay(for: date)
-        return (midnight.addingTimeInterval(TimeInterval(window.start.minutesOfDay * 60)),
-                midnight.addingTimeInterval(TimeInterval(window.end.minutesOfDay * 60)))
-    }
-
-    public func isQuiet(at date: Date, calendar: Calendar) -> Bool {
-        guard let w = activeWindow(on: date, calendar: calendar) else { return true }
-        return date < w.start || date >= w.end
-    }
-
-    /// Time until the next reminder for a session waiting since `waitingSince`.
-    /// nil when repeated reminders are off.
-    public func reminderInterval(waitingSince: Date, now: Date, calendar: Calendar) -> TimeInterval? {
+    /// Time until the next reminder for a session waiting since `waitingSince`;
+    /// `countFrom` restarts the backoff (the moment the author came back). nil = repeats off.
+    public func reminderInterval(waitingSince: Date, countFrom: Date?, now: Date) -> TimeInterval? {
         guard intervalMinutes > 0 else { return nil }
         let base = intervalMinutes * 60
         guard let backoff, backoff.afterMinutes > 0, backoff.factor > 1 else { return base }
-        // Waiting counts from the start of today's window, so yesterday's wait does not slow today.
-        let from = max(waitingSince, activeWindow(on: now, calendar: calendar)?.start ?? waitingSince)
+        let from = max(waitingSince, countFrom ?? waitingSince)
         let steps = floor(max(0, now.timeIntervalSince(from)) / (backoff.afterMinutes * 60))
         return min(base * pow(backoff.factor, steps), max(base, backoff.maxMinutes * 60))
+    }
+}
+
+/// Is the author around, and did they ask for silence? Filled in by the app on each refresh.
+public struct Presence: Equatable, Sendable {
+    /// Last keyboard or mouse input on the Mac, or prompt to Claude (from any device).
+    public var lastActivity: Date?
+    /// "Mute for 1 h / 8 h": silent until then.
+    public var mutedUntil: Date?
+    /// "Mute until I'm back": silent until activity newer than `mutedAt`.
+    public var mutedUntilReturnSince: Date?
+
+    public init(lastActivity: Date? = nil, mutedUntil: Date? = nil, mutedUntilReturnSince: Date? = nil) {
+        self.lastActivity = lastActivity; self.mutedUntil = mutedUntil; self.mutedUntilReturnSince = mutedUntilReturnSince
+    }
+
+    public func isAway(now: Date, after minutes: Double) -> Bool {
+        guard let lastActivity else { return true }
+        return now.timeIntervalSince(lastActivity) >= minutes * 60
+    }
+
+    public func isMuted(now: Date) -> Bool {
+        if let until = mutedUntil, now < until { return true }
+        if let since = mutedUntilReturnSince { return (lastActivity ?? .distantPast) <= since }
+        return false
     }
 }
