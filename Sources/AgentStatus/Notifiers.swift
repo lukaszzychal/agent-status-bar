@@ -55,7 +55,7 @@ struct NtfyPublisher {
     /// ntfy turns these tag names into emoji.
     static func tag(_ status: SessionStatus) -> String {
         switch status {
-        case .needsInput: return "orange_circle"
+        case .needsInput: return "yellow_circle"   // same yellow as the menu bar
         case .error: return "red_circle"
         case .running: return "large_blue_circle"
         case .done: return "green_circle"

@@ -24,7 +24,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         store.onNotificationClick = { [weak self] in self?.showBoard() }
         Self.seedPosition()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.autosaveName = Self.autosaveName
+        // A demo run must not move the regular icon's saved place in the menu bar.
+        item.autosaveName = store.isDemo ? "AgentStatusDemo" : Self.autosaveName
         item.behavior = []   // Cmd-drag can move it, but not remove it by accident
         item.button?.target = self
         item.button?.action = #selector(togglePopover)
@@ -42,7 +43,11 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.updateButton() }
             .store(in: &bag)
         updateButton()
-        if store.isDemo { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.openForDemo() } }
+        if store.isDemo {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.openForDemo() }
+            // A forgotten demo must not stay in the menu bar; the regular copy comes back.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 120) { NSApp.terminate(nil) }
+        }
     }
 
     // MARK: Demo capture (`--demo` plus these flags), for portfolio screenshots and video
@@ -107,6 +112,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
             popover.contentViewController?.view.window?.makeKey()
             popover.contentViewController?.view.window?.makeFirstResponder(nil)
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        if store.isDemo { SingleInstance.restoreReplacedApp() }
     }
 
     /// Opening the app again (Finder, Spotlight) shows the board instead of nothing.
