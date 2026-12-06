@@ -2,7 +2,7 @@ import SwiftUI
 import AgentStatusCore
 
 /// Kanban board: one card per session, subagents nested inside their parent's card.
-/// Finished sessions idle for longer than `dormantAfterHours` move to the narrow "Uśpione" column.
+/// Finished sessions idle for longer than `dormantAfterHours` move to the narrow "dormant" column.
 struct BoardView: View {
     @ObservedObject var store: StatusStore
 
@@ -17,7 +17,7 @@ struct BoardView: View {
         .frame(minWidth: 1000, minHeight: 420)
         .toolbar {
             ToolbarItem {
-                Text(store.lastRefresh.map { "Odświeżono o \($0.formatted(date: .omitted, time: .standard))" } ?? "")
+                Text(store.lastRefresh.map { tr("Odświeżono o ", "Updated at ") + $0.formatted(date: .omitted, time: .standard) } ?? "")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -25,23 +25,13 @@ struct BoardView: View {
 
     private func title(_ lane: BoardLane) -> String {
         switch lane {
-        case .done: return "Zrobione (\(Int(store.dormantAfter / 3600)) h)"
-        default: return lane.label
+        case .done: return "\(lane.title) (\(Int(store.dormantAfter / 3600)) h)"
+        default: return lane.title
         }
     }
 }
 
 extension BoardLane {
-    var label: String {
-        switch self {
-        case .running: return "W trakcie"
-        case .needsInput: return "Czeka na Ciebie"
-        case .done: return "Zrobione"
-        case .error: return "Błąd"
-        case .dormant: return "Uśpione"
-        }
-    }
-
     var color: Color {
         switch self {
         case .running: return SessionStatus.running.color
@@ -72,7 +62,7 @@ struct BoardColumn: View {
                         if lane == .dormant { DormantCard(session: session) } else { BoardCard(session: session) }
                     }
                     if sessions.isEmpty {
-                        Text("Pusto").font(.caption).foregroundStyle(.tertiary).padding(.top, 4)
+                        Text(tr("Pusto", "Empty")).font(.caption).foregroundStyle(.tertiary).padding(.top, 4)
                     }
                 }
             }
@@ -83,7 +73,7 @@ struct BoardColumn: View {
     }
 }
 
-/// One line per sleeping session: enough to find it again; resuming moves it back to "W trakcie".
+/// One line per sleeping session: enough to find it again; resuming moves it back to "in progress".
 struct DormantCard: View {
     let session: AgentSession
 
@@ -97,7 +87,7 @@ struct DormantCard: View {
         .padding(.vertical, 5).padding(.horizontal, 8)
         .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
-        .help(session.summary.isEmpty ? session.name : session.summary)
+        .help(session.displaySummary.isEmpty ? session.name : session.displaySummary)
         .contextMenu { SessionContextMenu(session: session) }
     }
 }
@@ -109,8 +99,8 @@ struct BoardCard: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(session.name).font(.callout.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
             SessionMeta(session: session)
-            if !session.summary.isEmpty {
-                Text(session.summary).font(.caption).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            if !session.displaySummary.isEmpty {
+                Text(session.displaySummary).font(.caption).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             if !session.subagents.isEmpty {
                 SubagentList(subagents: session.subagents).padding(.top, 2)

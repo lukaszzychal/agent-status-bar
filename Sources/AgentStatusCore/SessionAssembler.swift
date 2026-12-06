@@ -47,90 +47,118 @@ public struct SessionAssembler: Sendable {
             session(id: sid, parts: p, hook: hooks[sid], lastReply: lastReplies[sid], activity: lastActivity[sid],
                     titles: titles[sid], now: now)
         }
-        .sorted {
-            $0.status.urgency != $1.status.urgency ? $0.status.urgency < $1.status.urgency : $0.updatedAt > $1.updatedAt
-        }
+        .sorted(by: AgentSession.mostUrgentFirst)
+    }
+
+    /// Status, summary and note of one session, before it becomes an `AgentSession`.
+    private struct Verdict {
+        var status: SessionStatus
+        var summary: String
+        var note: SessionNote? = nil
     }
 
     private func session(id: String, parts p: Parts, hook: HookEventRecord?, lastReply: String?, activity: Date?,
                          titles: TranscriptTitles?, now: Date) -> AgentSession? {
         let isAlive = p.live != nil
-        // Heartbeat: when any file last changed. Claude rewrites job files without real activity,
-        // so this is only good for "is the process still there", not for "when did work happen".
-        let heartbeat = [p.job.flatMap { Self.parseISO($0.updatedAt) },
-                         p.live?.updatedAt.map { Date(timeIntervalSince1970: $0 / 1000) },
-                         p.desktop?.lastActivityAt.map { Date(timeIntervalSince1970: $0 / 1000) },
-                         p.desktop != nil ? hook?.at.map { Date(timeIntervalSince1970: $0) } : nil]
-            .compactMap { $0 }.max() ?? .distantPast
+        let heartbeat = Self.heartbeat(p, hook: hook)
         // Claude Desktop keeps no process file we can read; its session counts as open while it is recent.
         let canWait = isAlive || (p.desktop != nil && now.timeIntervalSince(heartbeat) <= retention)
         // Last real message in the transcript; falls back to the heartbeat when there is none.
         let updatedAt = activity ?? heartbeat
 
-        var status: SessionStatus
-        var summary: String
+        var verdict: Verdict
         if let job = p.job {
-            status = Self.status(forJobState: job.state)
-            summary = (status == .done ? job.result : nil) ?? job.detail ?? ""
-            // The job file lags behind: after the author answers, it can still say "blocked" while the
-            // agent works again. A busy process (or a later "working" from our hook) wins; a real
-            // permission prompt is caught by the hook check below.
-            let processBusy = Self.status(forLiveStatus: p.live?.status) == .running
-            let hookWorkingLater = Self.isWorking(hook) && (hook?.at ?? 0) > (Self.parseISO(job.updatedAt)?.timeIntervalSince1970 ?? .infinity)
-            if status == .needsInput, isAlive, processBusy || hookWorkingLater {
-                status = .running
-            }
-            if status == .running, !isAlive, now.timeIntervalSince(heartbeat) > staleAfter {
-                status = .error
-                summary = "Brak sygnału od \(Self.minutes(now.timeIntervalSince(heartbeat))) min. Proces mógł się zakończyć. " + summary
-            }
+            verdict = jobVerdict(job, parts: p, hook: hook, heartbeat: heartbeat, now: now)
         } else if p.live == nil, let desk = p.desktop {
-            status = Self.status(forDesktopCategory: desk.statusCategory)
-            summary = desk.statusDetail ?? lastReply ?? ""
-            // The post-turn summary describes the previous turn; our hook knows a new one has started.
-            if Self.isWorking(hook), let at = hook?.at, now.timeIntervalSince1970 - at < staleAfter {
-                status = .running
-            }
+            verdict = desktopVerdict(desk, hook: hook, lastReply: lastReply, now: now)
         } else {
-            status = Self.status(forLiveStatus: p.live?.status)
-            summary = lastReply ?? ""
+            verdict = Verdict(status: Self.status(forLiveStatus: p.live?.status), summary: lastReply ?? "")
         }
         // Only our hook can tell that a session waits on a permission prompt.
-        if canWait, hook?.event == "needs_input", status != .error {
-            status = .needsInput
-            summary = hook?.message ?? summary
+        if canWait, let hook, hook.kind == .needsInput, verdict.status != .error {
+            verdict = hook.permission.map { Verdict(status: .needsInput, summary: $0, note: .permissionRequest) }
+                ?? Verdict(status: .needsInput, summary: hook.message ?? verdict.summary)
         }
 
-        let expired = !isAlive && now.timeIntervalSince(updatedAt) > retention
-        // A job that asked a question and then lost its process is still worth seeing, but it is history
-        // now: shown as finished (so it sleeps on the board and sends no reminders) instead of vanishing.
-        if expired, p.job != nil, status == .needsInput {
-            status = .done
-            summary = "Czekało na Ciebie, proces już nie działa. " + summary
-        } else if expired {
-            return nil
+        if !isAlive, now.timeIntervalSince(updatedAt) > retention {
+            // A job that asked a question and then lost its process is still worth seeing, but it is history
+            // now: shown as finished (so it sleeps on the board and sends no reminders) instead of vanishing.
+            guard p.job != nil, verdict.status == .needsInput else { return nil }
+            verdict = Verdict(status: .done, summary: verdict.summary, note: .waitedProcessGone)
         }
 
         let cwd = p.job?.cwd ?? p.live?.cwd ?? p.desktop?.cwd
-        let subagents = p.subagents.values
-            .map { r in
-                Subagent(id: r.id, type: r.agentType ?? "agent", description: r.description ?? "",
-                         status: r.finished == true ? .done : (status == .running || status == .needsInput ? .running : .done))
-            }
-            .sorted { $0.id < $1.id }
-
         return AgentSession(
             id: id,
             name: Self.name(id: id, parts: p, titles: titles, cwd: cwd),
             project: Self.projectName(cwd) ?? "",
             cwd: cwd,
             accounts: p.accounts.sorted(),
-            kind: (p.job != nil || p.live?.kind == "bg") ? .background : (p.live == nil && p.desktop != nil ? .desktop : .interactive),
-            status: status,
-            summary: Self.oneLine(summary),
+            kind: Self.kind(p),
+            status: verdict.status,
+            summary: Self.oneLine(verdict.summary),
+            note: verdict.note,
             updatedAt: updatedAt,
-            subagents: subagents
+            subagents: Self.subagents(p, parentStatus: verdict.status)
         )
+    }
+
+    /// When any file last changed. Claude rewrites job files without real activity, so this is only
+    /// good for "is the process still there", not for "when did work happen".
+    private static func heartbeat(_ p: Parts, hook: HookEventRecord?) -> Date {
+        [p.job.flatMap { parseISO($0.updatedAt) },
+         p.live?.updatedAt.map { Date(timeIntervalSince1970: $0 / 1000) },
+         p.desktop?.lastActivityAt.map { Date(timeIntervalSince1970: $0 / 1000) },
+         p.desktop != nil ? hook?.at.map { Date(timeIntervalSince1970: $0) } : nil]
+            .compactMap { $0 }.max() ?? .distantPast
+    }
+
+    /// A background job (`jobs/<id>/state.json`).
+    private func jobVerdict(_ job: JobRecord, parts p: Parts, hook: HookEventRecord?, heartbeat: Date, now: Date) -> Verdict {
+        let status = Self.status(forJobState: job.state)
+        var verdict = Verdict(status: status, summary: (status == .done ? job.result : nil) ?? job.detail ?? "")
+        // The job file lags behind: after the author answers, it can still say "blocked" while the
+        // agent works again. A busy process (or a later "working" from our hook) wins; a real
+        // permission prompt is caught by the hook check in `session`.
+        let processBusy = Self.status(forLiveStatus: p.live?.status) == .running
+        let hookWorkingLater = hook?.kind?.meansWorking == true
+            && (hook?.at ?? 0) > (Self.parseISO(job.updatedAt)?.timeIntervalSince1970 ?? .infinity)
+        if verdict.status == .needsInput, p.live != nil, processBusy || hookWorkingLater {
+            verdict.status = .running
+        }
+        let silence = now.timeIntervalSince(heartbeat)
+        if verdict.status == .running, p.live == nil, silence > staleAfter {
+            verdict.status = .error
+            verdict.note = .noSignal(minutes: Int(silence / 60))
+        }
+        return verdict
+    }
+
+    /// A Claude Desktop session with no CLI process.
+    private func desktopVerdict(_ desk: DesktopSessionRecord, hook: HookEventRecord?, lastReply: String?, now: Date) -> Verdict {
+        var verdict = Verdict(status: Self.status(forDesktopCategory: desk.statusCategory),
+                              summary: desk.statusDetail ?? lastReply ?? "")
+        // The post-turn summary describes the previous turn; our hook knows a new one has started.
+        if hook?.kind?.meansWorking == true, let at = hook?.at, now.timeIntervalSince1970 - at < staleAfter {
+            verdict.status = .running
+        }
+        return verdict
+    }
+
+    private static func kind(_ p: Parts) -> SessionKind {
+        if p.job != nil || p.live?.kind == "bg" { return .background }
+        return p.live == nil && p.desktop != nil ? .desktop : .interactive
+    }
+
+    /// Unfinished subagents run while their parent is busy or asking, and count as done otherwise.
+    private static func subagents(_ p: Parts, parentStatus: SessionStatus) -> [Subagent] {
+        let parentActive = parentStatus == .running || parentStatus == .needsInput
+        return p.subagents.values
+            .map { r in
+                Subagent(id: r.id, type: r.agentType ?? "agent", description: r.description ?? "",
+                         status: r.finished == true ? .done : (parentActive ? .running : .done))
+            }
+            .sorted { $0.id < $1.id }
     }
 
     /// Each account keeps its own process file with its own name, and the account that did not start
@@ -160,9 +188,6 @@ public struct SessionAssembler: Sendable {
         default: return .running
         }
     }
-
-    /// "prompt" is written when the author sends a message, which also starts work.
-    static func isWorking(_ hook: HookEventRecord?) -> Bool { hook?.event == "working" || hook?.event == "prompt" }
 
     public static func status(forDesktopCategory category: String?) -> SessionStatus {
         switch category?.lowercased() {
@@ -205,8 +230,6 @@ public struct SessionAssembler: Sendable {
         let flat = lines.filter { !$0.isEmpty && !$0.allSatisfy { $0 == "-" || $0 == "|" } }.joined(separator: " ")
         return flat.count > limit ? String(flat.prefix(limit - 1)) + "…" : flat
     }
-
-    static func minutes(_ interval: TimeInterval) -> Int { Int(interval / 60) }
 
     static func parseISO(_ text: String?) -> Date? {
         guard let text else { return nil }

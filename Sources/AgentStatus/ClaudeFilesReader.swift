@@ -47,7 +47,7 @@ struct ClaudeFilesReader: Sendable {
         }
         snaps.append(AccountSnapshot(account: "Desktop", subagents: subagents, desktop: desktop))
         let hooks = readHookEvents()
-        let lastPrompt = hooks.filter { $0.event == "prompt" }.compactMap(\.at).max().map { Date(timeIntervalSince1970: $0) }
+        let lastPrompt = hooks.filter { $0.kind == .prompt }.compactMap(\.at).max().map { Date(timeIntervalSince1970: $0) }
         return Snapshot(accounts: snaps, hookEvents: hooks, lastReplies: lastReplies, lastActivity: lastActivity,
                         titles: titles, lastPrompt: lastPrompt)
     }

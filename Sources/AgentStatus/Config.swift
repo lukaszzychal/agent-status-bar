@@ -49,7 +49,7 @@ struct AppConfig: Codable {
             changed = true
         }
         if config.reminders == nil {
-            config.reminders = ReminderSchedule()   // every 10 min, 07:00-22:00, quiet at night
+            config.reminders = ReminderSchedule()   // every 10 min with backoff; follows the author's activity
             config.reminderMinutes = nil
             changed = true
         }
@@ -61,14 +61,23 @@ struct AppConfig: Codable {
         return config
     }
 
+    /// Finished sessions idle longer than this sleep in their own column.
+    var dormantAfter: TimeInterval { (dormantAfterHours ?? 6) * 3600 }
+
+    /// Writes the file readable by the author only. A failure is logged: the change then lives
+    /// until the app quits.
     func save() {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? enc.encode(self) else { return }
-        try? FileManager.default.createDirectory(at: Self.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: Self.fileURL, options: .atomic)
-        // The topic works like a password for the phone feed.
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.fileURL.path)
+        do {
+            let data = try enc.encode(self)
+            try FileManager.default.createDirectory(at: Self.fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: Self.fileURL, options: .atomic)
+            // The topic works like a password for the phone feed.
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: Self.fileURL.path)
+        } catch {
+            NSLog("config.json not saved: \(error.localizedDescription)")
+        }
     }
 
     /// Every ~/.claude* dir that has sessions or jobs: one per Claude account.
@@ -81,7 +90,7 @@ struct AppConfig: Codable {
                 ["sessions", "jobs"].contains { FileManager.default.fileExists(atPath: home.appendingPathComponent(name).appendingPathComponent($0).path) }
             }
             .sorted()
-            .map { AccountConfig(label: $0 == ".claude" ? "główne" : String($0.dropFirst(".claude-".count)), dir: "~/" + $0) }
+            .map { AccountConfig(label: $0 == ".claude" ? tr("główne", "main") : String($0.dropFirst(".claude-".count)), dir: "~/" + $0) }
     }
 
     private static func randomToken(length: Int) -> String {

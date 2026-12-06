@@ -19,15 +19,17 @@ public enum SessionStatus: String, Codable, CaseIterable, Sendable {
 
     /// Statuses that mean "the author should look at this".
     public var needsAttention: Bool { self == .needsInput || self == .error }
+}
 
-    public var label: String {
-        switch self {
-        case .needsInput: return "Czeka na Ciebie"
-        case .error: return "Błąd"
-        case .running: return "W trakcie"
-        case .done: return "Zrobione"
-        }
-    }
+/// Why a session got its status, when the summary alone would not say it. The app words it
+/// in the author's language; the core keeps no UI text.
+public enum SessionNote: Equatable, Sendable {
+    /// A background job says "working", but nothing was heard from it for this long.
+    case noSignal(minutes: Int)
+    /// It waited for the author, then its process ended; kept as history, without reminders.
+    case waitedProcessGone
+    /// Waits on a permission prompt; the summary names the tool and its target.
+    case permissionRequest
 }
 
 public enum SessionKind: String, Codable, Sendable {
@@ -59,11 +61,12 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
     public let kind: SessionKind
     public let status: SessionStatus
     public let summary: String     // what it does now, or the result line when finished
+    public let note: SessionNote?
     public let updatedAt: Date
     public let subagents: [Subagent]
 
     public init(id: String, name: String, project: String, cwd: String?, accounts: [String], kind: SessionKind,
-                status: SessionStatus, summary: String, updatedAt: Date, subagents: [Subagent]) {
+                status: SessionStatus, summary: String, note: SessionNote? = nil, updatedAt: Date, subagents: [Subagent]) {
         self.id = id
         self.name = name
         self.project = project
@@ -72,7 +75,13 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
         self.kind = kind
         self.status = status
         self.summary = summary
+        self.note = note
         self.updatedAt = updatedAt
         self.subagents = subagents
+    }
+
+    /// Order of every list: what needs the author first, then the newest.
+    public static func mostUrgentFirst(_ a: AgentSession, _ b: AgentSession) -> Bool {
+        a.status.urgency != b.status.urgency ? a.status.urgency < b.status.urgency : a.updatedAt > b.updatedAt
     }
 }

@@ -80,7 +80,8 @@ final class SessionNamingTests: XCTestCase {
         // Then it is listed (it lands in the dormant lane), but it does not count as waiting
         XCTAssertEqual(sessions.map(\.name), ["linkguard"])
         XCTAssertEqual(sessions[0].status, .done)
-        XCTAssertTrue(sessions[0].summary.hasPrefix("Czekało na Ciebie, proces już nie działa."))
+        XCTAssertEqual(sessions[0].note, .waitedProcessGone)
+        XCTAssertEqual(sessions[0].summary, "Pytanie o plan")
         XCTAssertEqual(BoardLane.of(sessions[0], now: now, dormantAfter: 6 * 3600), .dormant)
     }
 

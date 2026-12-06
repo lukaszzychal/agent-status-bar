@@ -14,7 +14,7 @@ struct NtfyPublisher {
     func send(_ change: StatusChange) {
         guard shouldSend(change) else { return }
         let s = change.session
-        publish(title: Self.title(change), message: s.summary.isEmpty ? s.project : s.summary,
+        publish(title: Self.title(change), message: s.displaySummary.isEmpty ? s.project : s.displaySummary,
                 priority: change.to == .done ? 3 : 4, tags: [Self.tag(change.to)])
     }
 
@@ -26,7 +26,7 @@ struct NtfyPublisher {
     }
 
     func sendTest(completion: @escaping (Bool) -> Void) {
-        publish(title: "Agent Status: test", message: "Powiadomienia z Maca działają.", priority: 3,
+        publish(title: "Agent Status: test", message: tr("Powiadomienia z Maca działają.", "Notifications from the Mac work."), priority: 3,
                 tags: ["white_check_mark"], completion: completion)
     }
 
@@ -48,7 +48,7 @@ struct NtfyPublisher {
     }
 
     static func title(_ change: StatusChange) -> String {
-        let prefix = change.isReminder ? "Nadal czeka" : change.to.label
+        let prefix = change.isReminder ? tr("Nadal czeka", "Still waiting") : change.to.title
         return "\(prefix): \(change.session.name)"
     }
 
@@ -95,8 +95,9 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate {
     static func digestTitle(_ sessions: [AgentSession]) -> String {
         let waiting = sessions.filter { $0.status == .needsInput }.count
         let failed = sessions.filter { $0.status == .error }.count
-        let parts = [waiting > 0 ? "czeka na Ciebie: \(waiting)" : nil, failed > 0 ? "błąd: \(failed)" : nil].compactMap { $0 }
-        return "Podsumowanie: " + parts.joined(separator: ", ")
+        let parts = [waiting > 0 ? tr("czeka na Ciebie: \(waiting)", "waiting for you: \(waiting)") : nil,
+                     failed > 0 ? tr("błąd: \(failed)", "error: \(failed)") : nil].compactMap { $0 }
+        return tr("Podsumowanie: ", "Summary: ") + parts.joined(separator: ", ")
     }
 
     func sendDigest(_ sessions: [AgentSession]) {
@@ -114,7 +115,7 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate {
         content.title = NtfyPublisher.title(change)
         content.subtitle = [change.session.project, change.session.accounts.joined(separator: ", ")]
             .filter { !$0.isEmpty }.joined(separator: " · ")
-        content.body = change.session.summary
+        content.body = change.session.displaySummary
         content.sound = change.to == .done ? UNNotificationSound(named: UNNotificationSoundName("Glass.aiff"))
                                            : UNNotificationSound.default
         content.interruptionLevel = change.to.needsAttention ? .timeSensitive : .active

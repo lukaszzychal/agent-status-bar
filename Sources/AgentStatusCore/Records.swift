@@ -107,13 +107,29 @@ public struct SubagentRecord: Decodable, Equatable, Sendable {
 /// Lets interactive sessions report "waiting for permission", which Claude Code does not store anywhere.
 public struct HookEventRecord: Decodable, Equatable, Sendable {
     public var sessionId: String?
-    public var event: String?       // "needs_input" | "working" | "idle" ("clear" in old hook versions)
+    public var event: String?       // raw name, see `kind`; unknown names (e.g. "clear" from old hooks) are ignored
     public var message: String?
+    /// Permission prompts only: tool and target, e.g. "Bash: npm test" (hook versions from 2026-12).
+    public var permission: String?
     public var at: Double?          // epoch seconds
 
-    public init(sessionId: String? = nil, event: String? = nil, message: String? = nil, at: Double? = nil) {
-        self.sessionId = sessionId; self.event = event; self.message = message; self.at = at
+    public init(sessionId: String? = nil, event: String? = nil, message: String? = nil, permission: String? = nil,
+                at: Double? = nil) {
+        self.sessionId = sessionId; self.event = event; self.message = message; self.permission = permission; self.at = at
     }
+
+    public var kind: HookEvent? { event.flatMap(HookEvent.init(rawValue:)) }
+}
+
+/// What our hook (scripts/hooks/agent-status-hook.sh) writes for each Claude event.
+public enum HookEvent: String, Sendable {
+    case needsInput = "needs_input"
+    case working
+    /// The author sent a prompt: they are active, and the agent starts working.
+    case prompt
+    case idle
+
+    public var meansWorking: Bool { self == .working || self == .prompt }
 }
 
 /// Claude Desktop (Code tab): `~/Library/Application Support/Claude/claude-code-sessions/*/*/local_*.json`.
