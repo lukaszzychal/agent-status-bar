@@ -14,6 +14,8 @@ final class StatusStore: ObservableObject {
     @Published private(set) var hookInstalled = false
     @Published private(set) var reminders: ReminderSchedule
     @Published private(set) var presence = Presence()
+    /// Cards the author moved by hand (to "dormant" or back out), by session id.
+    @Published private(set) var placements: [String: ManualPlacement]
 
     private(set) var config: AppConfig
     private let source: SessionSource
@@ -23,6 +25,7 @@ final class StatusStore: ObservableObject {
     private let ntfy: NtfyPublisher
     private let mac = MacNotifier()
     private let mutes = MuteSettings()
+    private let placementStore: BoardPlacements
     private var timer: Timer?
     private let queue = DispatchQueue(label: "agent-status.read", qos: .utility)
 
@@ -36,6 +39,8 @@ final class StatusStore: ObservableObject {
         self.config = config
         self.source = source
         self.savesConfig = savesConfig
+        placementStore = BoardPlacements(defaults: savesConfig ? .standard : nil)
+        placements = placementStore.load()
         let schedule = config.reminders ?? ReminderSchedule()
         reminders = schedule
         planner = AlertPlanner(schedule: schedule)
@@ -50,11 +55,48 @@ final class StatusStore: ObservableObject {
 
     // MARK: Sessions and lanes
 
-    var summary: MenuBarSummary { MenuBarSummary(sessions) }
+    /// Sessions the author put to sleep do not count in the menu bar.
+    var summary: MenuBarSummary { MenuBarSummary(sessions.filter { !isSleptByHand($0) }) }
     var dormantAfter: TimeInterval { config.dormantAfter }
 
     func lane(of session: AgentSession) -> BoardLane {
-        BoardLane.of(session, now: lastRefresh ?? Date(), dormantAfter: dormantAfter)
+        BoardLane.of(session, now: lastRefresh ?? Date(), dormantAfter: dormantAfter, placement: placements[session.id])
+    }
+
+    private func isSleptByHand(_ session: AgentSession) -> Bool {
+        guard let p = placements[session.id], p.lane == .dormant else { return false }
+        return !p.isStale(for: session)
+    }
+
+    /// Moves a card by hand: to "dormant", or out of it. Any other move is refused (see `BoardLane.canMove`).
+    @discardableResult
+    func move(_ session: AgentSession, to target: BoardLane) -> Bool {
+        let now = Date()
+        guard BoardLane.canMove(session, from: lane(of: session), to: target) else { return false }
+        placements[session.id] = target == .dormant
+            ? ManualPlacement(lane: .dormant, at: now)
+            : ManualPlacement.waking(session, now: now, dormantAfter: dormantAfter)
+        placementStore.save(placements)
+        return true
+    }
+
+    func canMove(_ session: AgentSession, to target: BoardLane) -> Bool {
+        BoardLane.canMove(session, from: lane(of: session), to: target)
+    }
+
+    /// "Put to sleep" or "wake up" for a card's menu, or nil when neither applies (a running agent).
+    func laneAction(for session: AgentSession) -> LaneAction? {
+        if lane(of: session) == .dormant {
+            return LaneAction(title: tr("Wybudź", "Wake up")) { [weak self] in self?.move(session, to: BoardLane.awake(session)) }
+        }
+        guard canMove(session, to: .dormant) else { return nil }
+        return LaneAction(title: tr("Uśpij", "Put to sleep")) { [weak self] in self?.move(session, to: .dormant) }
+    }
+
+    @discardableResult
+    func moveSession(id: String, to target: BoardLane) -> Bool {
+        guard let session = sessions.first(where: { $0.id == id }) else { return false }
+        return move(session, to: target)
     }
 
     func sessions(in lane: BoardLane) -> [AgentSession] {
@@ -76,7 +118,13 @@ final class StatusStore: ObservableObject {
     private func apply(_ reading: SessionReading, now: Date) {
         let current = mutes.presence(lastActivity: Self.lastActivity(now: now, lastPrompt: reading.lastPrompt), now: now)
         if current != presence { presence = current }
-        let plan = planner.plan(reading.sessions, presence: current, now: now)
+        let kept = BoardPlacements.pruned(placements, sessions: reading.sessions, now: now)
+        if kept != placements { placements = kept; placementStore.save(kept) }
+        // The planner sees every session, so waking one by hand does not replay its old news;
+        // what concerns a session the author put to sleep is just not sent.
+        var plan = planner.plan(reading.sessions, presence: current, now: now)
+        plan.changes.removeAll { isSleptByHand($0.session) }
+        plan.digest.removeAll { isSleptByHand($0) }
         for change in plan.changes {
             mac.send(change)
             ntfy.send(change)

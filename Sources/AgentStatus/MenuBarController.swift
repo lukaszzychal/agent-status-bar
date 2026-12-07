@@ -45,7 +45,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         content.sizingOptions = [.preferredContentSize]   // popover follows the list's height
         popover.contentViewController = content
 
-        store.$sessions.combineLatest(store.$lastRefresh)
+        store.$sessions.combineLatest(store.$lastRefresh, store.$placements)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateButton() }
             .store(in: &bag)
