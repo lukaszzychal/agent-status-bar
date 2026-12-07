@@ -32,7 +32,7 @@ struct PopoverView: View {
                 // so measure the list and let it grow up to a limit before it scrolls.
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        ForEach(store.activeSessions) { SessionRow(session: $0) }
+                        ForEach(store.activeSessions) { SessionRow(session: $0, laneAction: store.laneAction(for: $0)) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(GeometryReader { g in Color.clear.preference(key: ListHeightKey.self, value: g.size.height) })
@@ -42,7 +42,7 @@ struct PopoverView: View {
             }
             let dormant = store.sessions.count - store.activeSessions.count
             if dormant > 0 {
-                Text(tr("Uśpione (bez pracy od \(Int(store.dormantAfter / 3600)) h): \(dormant). Są na tablicy.", "Dormant (idle for \(Int(store.dormantAfter / 3600)) h): \(dormant). See the board."))
+                Text(tr("Uśpione: \(dormant). Są na tablicy.", "Dormant: \(dormant). See the board."))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Divider()
@@ -148,6 +148,7 @@ private struct ListHeightKey: PreferenceKey {
 /// Click a row to see its full text; hovering shows it as a tooltip too.
 struct SessionRow: View {
     let session: AgentSession
+    var laneAction: LaneAction?
     @State private var expanded = false
 
     private var isLong: Bool { session.displaySummary.count > 140 || session.name.count > 40 }
@@ -178,7 +179,7 @@ struct SessionRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .onTapGesture { if isLong { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } } }
-        .contextMenu { SessionContextMenu(session: session) }
+        .contextMenu { SessionContextMenu(session: session, laneAction: laneAction) }
         .help(session.displaySummary.isEmpty ? session.name : session.displaySummary)
     }
 }

@@ -3,13 +3,14 @@ import AgentStatusCore
 
 /// Kanban board: one card per session, subagents nested inside their parent's card.
 /// Finished sessions idle for longer than `dormantAfterHours` move to the narrow "dormant" column.
+/// The author can also drag a card there (or pick "Put to sleep") and drag it back out.
 struct BoardView: View {
     @ObservedObject var store: StatusStore
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             ForEach(BoardLane.allCases, id: \.self) { lane in
-                BoardColumn(lane: lane, title: title(lane), sessions: store.sessions(in: lane))
+                BoardColumn(lane: lane, title: title(lane), store: store)
                     .frame(maxWidth: lane == .dormant ? 260 : .infinity)
             }
         }
@@ -46,7 +47,10 @@ extension BoardLane {
 struct BoardColumn: View {
     let lane: BoardLane
     let title: String
-    let sessions: [AgentSession]
+    @ObservedObject var store: StatusStore
+    @State private var isTargeted = false
+
+    private var sessions: [AgentSession] { store.sessions(in: lane) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -59,23 +63,37 @@ struct BoardColumn: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: lane == .dormant ? 4 : 8) {
                     ForEach(sessions) { session in
-                        if lane == .dormant { DormantCard(session: session) } else { BoardCard(session: session) }
+                        Group {
+                            if lane == .dormant {
+                                DormantCard(session: session, laneAction: store.laneAction(for: session))
+                            } else {
+                                BoardCard(session: session, laneAction: store.laneAction(for: session))
+                            }
+                        }
+                        .draggable(session.id)
                     }
                     if sessions.isEmpty {
-                        Text(tr("Pusto", "Empty")).font(.caption).foregroundStyle(.tertiary).padding(.top, 4)
+                        Text(lane == .dormant ? tr("Przeciągnij tu kartę, by ją uśpić", "Drag a card here to put it to sleep")
+                                              : tr("Pusto", "Empty"))
+                            .font(.caption).foregroundStyle(.tertiary).padding(.top, 4)
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .padding(10)
-        .background(lane.color.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .background(lane.color.opacity(isTargeted ? 0.18 : 0.06), in: RoundedRectangle(cornerRadius: 10))
+        // Moves the board does not allow (see BoardLane.canMove) are refused and the card goes back.
+        .dropDestination(for: String.self) { ids, _ in
+            ids.reduce(false) { moved, id in store.moveSession(id: id, to: lane) || moved }
+        } isTargeted: { isTargeted = $0 }
     }
 }
 
 /// One line per sleeping session: enough to find it again; resuming moves it back to "in progress".
 struct DormantCard: View {
     let session: AgentSession
+    var laneAction: LaneAction?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -88,12 +106,13 @@ struct DormantCard: View {
         .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
         .contentShape(Rectangle())
         .help(session.displaySummary.isEmpty ? session.name : session.displaySummary)
-        .contextMenu { SessionContextMenu(session: session) }
+        .contextMenu { SessionContextMenu(session: session, laneAction: laneAction) }
     }
 }
 
 struct BoardCard: View {
     let session: AgentSession
+    var laneAction: LaneAction?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -113,6 +132,6 @@ struct BoardCard: View {
             UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8).fill(session.status.color).frame(width: 3)
         }
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.quaternary))
-        .contextMenu { SessionContextMenu(session: session) }
+        .contextMenu { SessionContextMenu(session: session, laneAction: laneAction) }
     }
 }

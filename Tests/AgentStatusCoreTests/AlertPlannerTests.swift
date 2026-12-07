@@ -156,4 +156,50 @@ final class AlertPlannerTests: XCTestCase {
         XCTAssertEqual(BoardLane.of(aged(.needsInput, hours: 48), now: t0, dormantAfter: six), .needsInput)
         XCTAssertEqual(BoardLane.of(aged(.running, hours: 48), now: t0, dormantAfter: six), .running)
     }
+
+    // MARK: moved by hand
+
+    func test_manualPlacement_putsAnySessionToSleep_untilItShowsNewActivity() {
+        let t0 = at(12), six = 6.0 * 3600
+        let waiting = session("w", .needsInput, updatedAt: t0.addingTimeInterval(-600))
+        let slept = ManualPlacement(lane: .dormant, at: t0)
+        XCTAssertEqual(BoardLane.of(waiting, now: t0, dormantAfter: six, placement: slept), .dormant)
+
+        let resumed = session("w", .running, updatedAt: t0.addingTimeInterval(60))
+        XCTAssertEqual(BoardLane.of(resumed, now: t0.addingTimeInterval(60), dormantAfter: six, placement: slept), .running,
+                       "new activity after the move wins over the hand-made placement")
+    }
+
+    func test_wakingAnAutoDormantSession_keepsItInDone() {
+        let t0 = at(12), six = 6.0 * 3600
+        let old = session("d", .done, updatedAt: t0.addingTimeInterval(-7 * 3600))
+        XCTAssertEqual(BoardLane.of(old, now: t0, dormantAfter: six), .dormant)
+        let woken = ManualPlacement.waking(old, now: t0, dormantAfter: six)
+        XCTAssertEqual(woken, ManualPlacement(lane: .done, at: t0))
+        XCTAssertEqual(BoardLane.of(old, now: t0.addingTimeInterval(3600), dormantAfter: six, placement: woken), .done)
+    }
+
+    func test_wakingAHandSleptSession_justDropsThePlacement() {
+        let t0 = at(12), six = 6.0 * 3600
+        let waiting = session("w", .needsInput, updatedAt: t0.addingTimeInterval(-600))
+        XCTAssertNil(ManualPlacement.waking(waiting, now: t0, dormantAfter: six), "it goes back to its own column")
+    }
+
+    func test_onlyMovesToAndFromDormantAreAllowed() {
+        let waiting = session("w", .needsInput), done = session("d", .done)
+        XCTAssertTrue(BoardLane.canMove(waiting, from: .needsInput, to: .dormant))
+        XCTAssertTrue(BoardLane.canMove(session("e", .error), from: .error, to: .dormant))
+        XCTAssertTrue(BoardLane.canMove(done, from: .dormant, to: .done))
+        XCTAssertFalse(BoardLane.canMove(done, from: .dormant, to: .error), "a card wakes up only in its own column")
+        XCTAssertFalse(BoardLane.canMove(session("r", .running), from: .running, to: .dormant), "a working agent is not asleep")
+        XCTAssertFalse(BoardLane.canMove(done, from: .done, to: .error), "other columns show real state")
+        XCTAssertFalse(BoardLane.canMove(done, from: .dormant, to: .dormant))
+    }
+
+    func test_placement_isStale_onceTheSessionMovesOn() {
+        let t0 = at(12)
+        let p = ManualPlacement(lane: .dormant, at: t0)
+        XCTAssertFalse(p.isStale(for: session("x", .done, updatedAt: t0)))
+        XCTAssertTrue(p.isStale(for: session("x", .running, updatedAt: t0.addingTimeInterval(1))))
+    }
 }

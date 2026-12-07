@@ -53,10 +53,21 @@ enum SessionActions {
     }
 }
 
+/// A hand-made move offered in a card's menu, e.g. "Put to sleep".
+struct LaneAction {
+    let title: String
+    let perform: () -> Void
+}
+
 struct SessionContextMenu: View {
     let session: AgentSession
+    var laneAction: LaneAction?
 
     var body: some View {
+        if let laneAction {
+            Button(laneAction.title, action: laneAction.perform)
+            Divider()
+        }
         Button(tr("Kopiuj komendę wznowienia", "Copy resume command")) { SessionActions.copyResumeCommand(session) }
         Button(tr("Otwórz katalog w Terminalu", "Open folder in Terminal")) { SessionActions.openInTerminal(session) }
         Button(tr("Pokaż w Finderze", "Show in Finder")) { SessionActions.revealInFinder(session) }

@@ -96,17 +96,52 @@ public struct AlertPlanner: Sendable {
 }
 
 /// Board columns. "Dormant" holds finished sessions nobody touched for a while, so "done"
-/// shows only recent results. Waiting and failed sessions never go dormant: they need the author.
-public enum BoardLane: String, CaseIterable, Sendable {
+/// shows only recent results. Waiting and failed sessions go dormant only when the author puts them there.
+public enum BoardLane: String, CaseIterable, Codable, Sendable {
     case running, needsInput, done, error, dormant
 
-    public static func of(_ session: AgentSession, now: Date, dormantAfter: TimeInterval) -> BoardLane {
+    /// A hand-made placement wins until the session shows new activity.
+    public static func of(_ session: AgentSession, now: Date, dormantAfter: TimeInterval,
+                          placement: ManualPlacement? = nil) -> BoardLane {
+        if let placement, !placement.isStale(for: session) { return placement.lane }
+        if session.status == .done, now.timeIntervalSince(session.updatedAt) > dormantAfter { return .dormant }
+        return awake(session)
+    }
+
+    /// The column a session's status gives it, leaving sleep aside.
+    public static func awake(_ session: AgentSession) -> BoardLane {
         switch session.status {
         case .running: return .running
         case .needsInput: return .needsInput
         case .error: return .error
-        case .done: return now.timeIntervalSince(session.updatedAt) > dormantAfter ? .dormant : .done
+        case .done: return .done
         }
+    }
+
+    /// The other columns show real state, so the author only puts cards to sleep and wakes them
+    /// (back into their own column). A running agent is working, not asleep.
+    public static func canMove(_ session: AgentSession, from: BoardLane, to: BoardLane) -> Bool {
+        if from == .dormant { return to == awake(session) }
+        return to == .dormant && from != .running
+    }
+}
+
+/// A card the author moved by hand: to "dormant", or back out of it.
+public struct ManualPlacement: Codable, Equatable, Sendable {
+    public let lane: BoardLane
+    public let at: Date
+
+    public init(lane: BoardLane, at: Date) {
+        self.lane = lane; self.at = at
+    }
+
+    /// New activity after the move means the session has moved on and the board follows it again.
+    public func isStale(for session: AgentSession) -> Bool { session.updatedAt > at }
+
+    /// Waking a card the author put to sleep just forgets that; waking one that slept by age
+    /// keeps it in "done" until it has news (otherwise it would fall asleep again at once).
+    public static func waking(_ session: AgentSession, now: Date, dormantAfter: TimeInterval) -> ManualPlacement? {
+        BoardLane.of(session, now: now, dormantAfter: dormantAfter) == .dormant ? ManualPlacement(lane: .done, at: now) : nil
     }
 }
 
