@@ -13,6 +13,7 @@ struct LaunchOptions: Sendable {
     var openSettings = false
     var openBoard = false
     var openReminders = false
+    var openHelp = false
     var tour = false
 
     init(_ arguments: [String] = CommandLine.arguments) {
@@ -25,6 +26,7 @@ struct LaunchOptions: Sendable {
         openSettings = flags.contains("--open-settings")
         openBoard = flags.contains("--open-board")
         openReminders = flags.contains("--open-reminders")
+        openHelp = flags.contains("--open-help")
         tour = flags.contains("--demo-tour")
     }
 }

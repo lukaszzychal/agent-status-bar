@@ -12,6 +12,7 @@ A macOS menu bar app that shows what your Claude Code sessions are doing, so you
   🟡 waiting for your decision · 🔴 error · 🔵 in progress · 🟢 done. The yellow can be changed with `needsInputColor` in the config, e.g. `"#FF2D92"`.
 - **Popover** under the dot: active sessions with name, project, account and a one-line summary; click a row for the full text. One-click mute: 1/4/8/12 hours or until you are back.
 - **Board** (separate window): columns *In progress / Waiting for you / Done / Error / Dormant*. Subagents are listed inside their parent's card, each with its own dot. Finished sessions with no message for `dormantAfterHours` (default 6) move to *Dormant*; resuming one brings it back. You can also drag a waiting or failed card to *Dormant* yourself (or right-click → *Put to sleep*): it stops counting in the menu bar and sends no reminders until the session has news. Drag it back (or *Wake up*) to return it to its column. The other columns follow the real state, so cards cannot be moved between them.
+- **Help** (*Help* in the menu bar panel, or *?* on the board): what each column means and how to move cards, with screenshots and a short video, in Polish and English.
 - **Notifications**: macOS banners, plus phone pushes through [ntfy](https://ntfy.sh) for "waiting" and "error" (optionally "done"). A session still waiting is announced again every 10 minutes, less often the longer it waits (×2 each hour, at most hourly).
 - **No clock hours**: reminders follow your activity (keyboard or mouse on the Mac, or a prompt to Claude from any device). After 30 minutes without activity you are "away", which can mean *notify* (phone) or *quiet* (one summary when you are back). This works the same for shift work, nights and days off.
 - **Several Claude accounts**: every `~/.claude*` config dir is read; a session seen by two accounts appears once, under its real title.
@@ -96,7 +97,7 @@ scripts/build-app.sh
 open -n "build/Agent Status.app" --args --demo --demo-backdrop --open-board
 ```
 
-`--demo` shows made-up sessions whose story plays out by itself (a session starts waiting after 12 s, is answered at 30 s, another one finishes at 42 s). It replaces the running copy for two minutes, saves nothing and sends no phone push unless `--demo-ntfy` is given. Other flags: `--demo-backdrop` (plain background over your windows), `--open-popover`, `--open-settings`, `--open-board`, `--open-reminders`, `--demo-tour` (popover, then the board after 21 s). Add `-AppleLanguages "(en)"` for English.
+`--demo` shows made-up sessions whose story plays out by itself (a session starts waiting after 12 s, is answered at 30 s, another one finishes at 42 s). It replaces the running copy for two minutes, saves nothing and sends no phone push unless `--demo-ntfy` is given. Other flags: `--demo-backdrop` (plain background over your windows), `--open-popover`, `--open-settings`, `--open-board`, `--open-reminders`, `--open-help`, `--demo-tour` (popover, then the board after 21 s). Add `-AppleLanguages "(en)"` for English.
 
 ## Author
 

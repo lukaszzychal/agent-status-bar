@@ -18,6 +18,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private let popover = NSPopover()
     private var board: NSWindow?
     private var reminderSettings: NSWindow?
+    private var help: NSWindow?
     private var bag: Set<AnyCancellable> = []
 
     init(options: LaunchOptions) {
@@ -41,6 +42,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         let content = NSHostingController(
             rootView: PopoverView(store: store, openBoard: { [weak self] in self?.showBoard() },
                                   openReminders: { [weak self] in self?.showReminderSettings() },
+                                  openHelp: { [weak self] in self?.showHelp() },
                                   showPhone: options.openSettings))
         content.sizingOptions = [.preferredContentSize]   // popover follows the list's height
         popover.contentViewController = content
@@ -77,6 +79,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         if options.backdrop { showBackdrop() }
         if options.openBoard { showBoard() }
         if options.openReminders { showReminderSettings() }
+        if options.openHelp { showHelp() }
         if options.openPopover { togglePopover() }
         if options.tour { playTour() }
     }
@@ -162,7 +165,8 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private func showBoard() {
         popover.performClose(nil)
         if board == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: BoardView(store: store)))
+            let window = NSWindow(contentViewController: NSHostingController(
+                rootView: BoardView(store: store, openHelp: { [weak self] in self?.showHelp() })))
             window.title = tr("Tablica agentów", "Agent board")
             window.setContentSize(NSSize(width: 1180, height: 680))
             window.styleMask.insert([.resizable, .miniaturizable])
@@ -171,6 +175,21 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
             board = window
         }
         board?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func showHelp() {
+        popover.performClose(nil)
+        if help == nil {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: HelpView(store: store)))
+            window.title = tr("Agent Status – pomoc", "Agent Status – help")
+            window.setContentSize(NSSize(width: 640, height: 760))
+            window.styleMask.insert([.resizable, .miniaturizable])
+            window.isReleasedWhenClosed = false
+            if !options.demo { window.setFrameAutosaveName("help") }
+            help = window
+        }
+        help?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 }

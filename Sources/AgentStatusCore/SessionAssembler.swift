@@ -10,7 +10,9 @@ public struct SessionAssembler: Sendable {
     /// reported as an error: the process most likely died without writing a final state.
     public var staleAfter: TimeInterval
 
-    public init(retention: TimeInterval = 72 * 3600, staleAfter: TimeInterval = 30 * 60) {
+    public static let defaultStaleAfter: TimeInterval = 30 * 60
+
+    public init(retention: TimeInterval = 72 * 3600, staleAfter: TimeInterval = SessionAssembler.defaultStaleAfter) {
         self.retention = retention
         self.staleAfter = staleAfter
     }
