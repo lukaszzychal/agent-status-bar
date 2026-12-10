@@ -46,6 +46,11 @@ extension SessionNote {
             return tr("Czekało na Ciebie, proces już nie działa.", "It waited for you; the process is gone.")
         case .permissionRequest:
             return tr("Zgoda:", "Permission:")
+        case .usageLimit(let resetsAt):
+            return tr("⏸ Limit konta, wstrzymane do \(clockTime(resetsAt)).", "⏸ Account limit, paused until \(clockTime(resetsAt)).")
+        case .usageLimitOver(let resetAt):
+            return tr("Limit minął o \(clockTime(resetAt)). Wznów sesję, by kontynuować.",
+                      "The limit ended at \(clockTime(resetAt)). Resume the session to go on.")
         }
     }
 }
@@ -55,6 +60,13 @@ extension AgentSession {
     var displaySummary: String {
         [note?.text, summary.isEmpty ? nil : summary].compactMap { $0 }.joined(separator: " ")
     }
+}
+
+/// "21:00" today, or with the date when it is another day ("12 gru, 15:00").
+func clockTime(_ date: Date, now: Date = Date()) -> String {
+    var style = Date.FormatStyle(date: Calendar.current.isDate(date, inSameDayAs: now) ? .omitted : .abbreviated, time: .shortened)
+    style.locale = UILanguage.current.locale
+    return date.formatted(style)
 }
 
 /// "5 min temu" / "5 min ago" in the app's language.

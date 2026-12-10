@@ -30,6 +30,10 @@ public enum SessionNote: Equatable, Sendable {
     case waitedProcessGone
     /// Waits on a permission prompt; the summary names the tool and its target.
     case permissionRequest
+    /// The account hit its usage limit; the session continues only after the reset.
+    case usageLimit(resetsAt: Date)
+    /// Stopped on a limit that is over now; it waits to be resumed.
+    case usageLimitOver(resetAt: Date)
 }
 
 public enum SessionKind: String, Codable, Sendable {

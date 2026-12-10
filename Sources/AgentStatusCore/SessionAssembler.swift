@@ -18,7 +18,8 @@ public struct SessionAssembler: Sendable {
     }
 
     public func assemble(_ snapshots: [AccountSnapshot], hookEvents: [HookEventRecord] = [],
-                         lastReplies: [String: String] = [:], lastActivity: [String: Date] = [:],
+                         lastReplies: [String: String] = [:], usageLimits: [String: UsageLimitHit] = [:],
+                         lastActivity: [String: Date] = [:],
                          titles: [String: TranscriptTitles] = [:], now: Date) -> [AgentSession] {
         var parts: [String: Parts] = [:]
         for snap in snapshots {
@@ -46,8 +47,8 @@ public struct SessionAssembler: Sendable {
                                uniquingKeysWith: { a, b in (a.at ?? 0) >= (b.at ?? 0) ? a : b })
 
         return parts.compactMap { sid, p in
-            session(id: sid, parts: p, hook: hooks[sid], lastReply: lastReplies[sid], activity: lastActivity[sid],
-                    titles: titles[sid], now: now)
+            session(id: sid, parts: p, hook: hooks[sid], lastReply: lastReplies[sid], limit: usageLimits[sid],
+                    activity: lastActivity[sid], titles: titles[sid], now: now)
         }
         .sorted(by: AgentSession.mostUrgentFirst)
     }
@@ -59,8 +60,8 @@ public struct SessionAssembler: Sendable {
         var note: SessionNote? = nil
     }
 
-    private func session(id: String, parts p: Parts, hook: HookEventRecord?, lastReply: String?, activity: Date?,
-                         titles: TranscriptTitles?, now: Date) -> AgentSession? {
+    private func session(id: String, parts p: Parts, hook: HookEventRecord?, lastReply: String?, limit: UsageLimitHit?,
+                         activity: Date?, titles: TranscriptTitles?, now: Date) -> AgentSession? {
         let isAlive = p.live != nil
         let heartbeat = Self.heartbeat(p, hook: hook)
         // Claude Desktop keeps no process file we can read; its session counts as open while it is recent.
@@ -68,9 +69,12 @@ public struct SessionAssembler: Sendable {
         // Last real message in the transcript; falls back to the heartbeat when there is none.
         let updatedAt = activity ?? heartbeat
 
+        let limitResetsAt = limit.map(UsageLimit.resetsAt)
+        let pausedByLimit = limitResetsAt.map { now < $0 } ?? false
+
         var verdict: Verdict
         if let job = p.job {
-            verdict = jobVerdict(job, parts: p, hook: hook, heartbeat: heartbeat, now: now)
+            verdict = jobVerdict(job, parts: p, hook: hook, heartbeat: heartbeat, expectSilence: pausedByLimit, now: now)
         } else if p.live == nil, let desk = p.desktop {
             verdict = desktopVerdict(desk, hook: hook, lastReply: lastReply, now: now)
         } else {
@@ -80,6 +84,14 @@ public struct SessionAssembler: Sendable {
         if canWait, let hook, hook.kind == .needsInput, verdict.status != .error {
             verdict = hook.permission.map { Verdict(status: .needsInput, summary: $0, note: .permissionRequest) }
                 ?? Verdict(status: .needsInput, summary: hook.message ?? verdict.summary)
+        }
+        // The limit message is the newest thing in the transcript (see the reader): while the account is
+        // paused the card keeps its column with a note instead of the raw text; once the limit is over,
+        // nothing will happen until the author resumes it, so it counts as finished.
+        if let limitResetsAt {
+            verdict = pausedByLimit
+                ? Verdict(status: verdict.status, summary: "", note: .usageLimit(resetsAt: limitResetsAt))
+                : Verdict(status: .done, summary: "", note: .usageLimitOver(resetAt: limitResetsAt))
         }
 
         if !isAlive, now.timeIntervalSince(updatedAt) > retention {
@@ -116,7 +128,9 @@ public struct SessionAssembler: Sendable {
     }
 
     /// A background job (`jobs/<id>/state.json`).
-    private func jobVerdict(_ job: JobRecord, parts p: Parts, hook: HookEventRecord?, heartbeat: Date, now: Date) -> Verdict {
+    /// `expectSilence`: the account is paused by its usage limit, so a quiet job has not died.
+    private func jobVerdict(_ job: JobRecord, parts p: Parts, hook: HookEventRecord?, heartbeat: Date, expectSilence: Bool,
+                            now: Date) -> Verdict {
         let status = Self.status(forJobState: job.state)
         var verdict = Verdict(status: status, summary: (status == .done ? job.result : nil) ?? job.detail ?? "")
         // The job file lags behind: after the author answers, it can still say "blocked" while the
@@ -129,7 +143,7 @@ public struct SessionAssembler: Sendable {
             verdict.status = .running
         }
         let silence = now.timeIntervalSince(heartbeat)
-        if verdict.status == .running, p.live == nil, silence > staleAfter {
+        if verdict.status == .running, p.live == nil, silence > staleAfter, !expectSilence {
             verdict.status = .error
             verdict.note = .noSignal(minutes: Int(silence / 60))
         }
