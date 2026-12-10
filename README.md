@@ -26,16 +26,30 @@ Read-only: the app never writes into Claude's own files.
 
 ## Install
 
-Requires macOS 14+ and Xcode or the Swift toolchain (Swift 5.10+). The hook needs `jq` (`brew install jq`).
+Requires macOS 14 (Sonoma) or newer, on Apple silicon or Intel. One command downloads the latest release, checks its SHA-256 and installs `~/Applications/Agent Status.app`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lukaszzychal/agent-status-bar/main/install.sh | bash
+```
+
+It asks whether to add the Claude Code hook (recommended, see "Why the hook"; it needs `jq`, built into macOS 15, otherwise `brew install jq`). Run the same command to update. Options: `AGENT_STATUS_VERSION=v0.3.0` for a given release, `AGENT_STATUS_HOOKS=yes|no` to answer up front. The script is short; read it first if you like: [install.sh](install.sh).
+
+The app is signed ad hoc, not notarised by Apple: it runs when installed this way, but a zip downloaded through a browser is blocked by Gatekeeper. To start it at login: popover → *Phone and settings* → *Open at login*.
+
+To uninstall: quit the app, delete `~/Applications/Agent Status.app` and `~/.agent-status`, and remove the hook with `scripts/install-hooks.sh --remove` (from a clone of this repo).
+
+### Build from source
+
+Needs Xcode or the Swift toolchain (Swift 5.10+):
 
 ```sh
 git clone https://github.com/lukaszzychal/agent-status-bar.git
 cd agent-status-bar
 scripts/build-app.sh --install        # builds and starts ~/Applications/Agent Status.app
-scripts/install-hooks.sh              # recommended, see "Why the hook"; --remove undoes it
+scripts/install-hooks.sh              # recommended; --remove undoes it
 ```
 
-The app is signed ad hoc, for your own Mac. To start it at login: popover → *Phone and settings* → *Open at login*.
+Releases: bump `VERSION`, merge, then push a tag `v<VERSION>`; the *Release* workflow tests, builds a universal app and publishes `AgentStatus-macos.zip` with its checksum.
 
 ### Phone notifications
 

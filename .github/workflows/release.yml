@@ -1,0 +1,33 @@
+name: Release
+
+# Push a tag like v0.3.0 (equal to the VERSION file) to build, test and publish a release.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the build number is the commit count
+      - name: Check that the tag matches VERSION
+        run: test "v$(cat VERSION)" = "$GITHUB_REF_NAME"
+      - name: Test
+        run: swift test
+      - name: Build the universal app
+        run: UNIVERSAL=1 bash scripts/build-app.sh
+      - name: Package
+        run: bash scripts/package-release.sh
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=".github/release-notes/$GITHUB_REF_NAME.md"
+          if [[ -f "$notes" ]]; then flag=(--notes-file "$notes"); else flag=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" dist/AgentStatus-macos.zip dist/AgentStatus-macos.zip.sha256 \
+            --title "Agent Status $GITHUB_REF_NAME" "${flag[@]}"

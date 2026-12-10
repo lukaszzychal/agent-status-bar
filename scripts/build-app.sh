@@ -4,14 +4,21 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 APP="build/Agent Status.app"
-swift build -c release --product AgentStatus
+VERSION="$(cat VERSION)"
+BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+# UNIVERSAL=1: one binary for Apple silicon and Intel Macs (used for releases).
+BUILD_FLAGS=(-c release --product AgentStatus)
+[[ "${UNIVERSAL:-}" == "1" ]] && BUILD_FLAGS+=(--arch arm64 --arch x86_64)
+swift build "${BUILD_FLAGS[@]}"
+# Ask SwiftPM where it put the binary: the universal output folder differs between toolchains.
+BINARY="$(swift build "${BUILD_FLAGS[@]}" --show-bin-path)/AgentStatus"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/AgentStatus "$APP/Contents/MacOS/AgentStatus"
+cp "$BINARY" "$APP/Contents/MacOS/AgentStatus"
 # Screenshots and the video for the help window (captured from --demo, PL and EN).
 if [[ -d Resources/Help ]]; then cp -R Resources/Help "$APP/Contents/Resources/Help"; fi
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -21,8 +28,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
   <key>CFBundleIdentifier</key><string>dev.lukaszzychal.agent-status</string>
   <key>CFBundleExecutable</key><string>AgentStatus</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.2.0</string>
-  <key>CFBundleVersion</key><string>2</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <!-- Polish and English UI; macOS picks one (also per app in System Settings > Language & Region). -->
   <key>CFBundleLocalizations</key><array><string>en</string><string>pl</string></array>

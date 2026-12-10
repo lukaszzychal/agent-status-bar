@@ -26,16 +26,30 @@ Tylko odczyt: aplikacja nigdy nie zapisuje do plików Claude.
 
 ## Instalacja
 
-Wymaga macOS 14+ oraz Xcode albo narzędzi Swift (Swift 5.10+). Hook potrzebuje `jq` (`brew install jq`).
+Wymaga macOS 14 (Sonoma) lub nowszego, na procesorze Apple albo Intel. Jedno polecenie pobiera najnowsze wydanie, sprawdza jego sumę SHA-256 i instaluje `~/Applications/Agent Status.app`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lukaszzychal/agent-status-bar/main/install.sh | bash
+```
+
+Skrypt zapyta, czy dodać hook do Claude Code (zalecane, patrz „Po co hook”; potrzebuje `jq`, wbudowanego w macOS 15, w starszych `brew install jq`). To samo polecenie aktualizuje aplikację. Opcje: `AGENT_STATUS_VERSION=v0.3.0` dla konkretnego wydania, `AGENT_STATUS_HOOKS=yes|no`, by odpowiedzieć z góry. Skrypt jest krótki, możesz go najpierw przeczytać: [install.sh](install.sh).
+
+Aplikacja ma podpis ad hoc, bez notaryzacji Apple: zainstalowana w ten sposób działa, ale zip pobrany przez przeglądarkę zablokuje Gatekeeper. Uruchamianie przy logowaniu: okienko → *Telefon i ustawienia* → *Uruchamiaj przy logowaniu*.
+
+Odinstalowanie: zamknij aplikację, usuń `~/Applications/Agent Status.app` i `~/.agent-status`, a hook usuń poleceniem `scripts/install-hooks.sh --remove` (z klonu tego repo).
+
+### Budowanie z kodu
+
+Wymaga Xcode albo narzędzi Swift (Swift 5.10+):
 
 ```sh
 git clone https://github.com/lukaszzychal/agent-status-bar.git
 cd agent-status-bar
 scripts/build-app.sh --install        # buduje i uruchamia ~/Applications/Agent Status.app
-scripts/install-hooks.sh              # zalecane, patrz „Po co hook”; --remove cofa zmianę
+scripts/install-hooks.sh              # zalecane; --remove cofa zmianę
 ```
 
-Aplikacja ma podpis ad hoc, do użytku na własnym Macu. Uruchamianie przy logowaniu: okienko → *Telefon i ustawienia* → *Uruchamiaj przy logowaniu*.
+Wydania: podbij `VERSION`, scal, potem wypchnij tag `v<VERSION>`; workflow *Release* testuje, buduje aplikację uniwersalną i publikuje `AgentStatus-macos.zip` z sumą kontrolną.
 
 ### Powiadomienia na telefon
 
