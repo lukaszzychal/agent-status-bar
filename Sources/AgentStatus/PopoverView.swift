@@ -7,6 +7,7 @@ struct PopoverView: View {
     @ObservedObject var store: StatusStore
     var openBoard: () -> Void = {}
     var openReminders: () -> Void = {}
+    var openHelp: () -> Void = {}
     @State var showPhone = false
     @State private var listHeight: CGFloat = 0
 
@@ -134,6 +135,8 @@ struct PopoverView: View {
             .keyboardShortcut("b")
             Button(showPhone ? tr("Ukryj ustawienia", "Hide settings") : tr("Telefon i ustawienia", "Phone and settings")) { showPhone.toggle() }
             Spacer()
+            Button(tr("Pomoc", "Help")) { openHelp() }
+                .keyboardShortcut("?")
             Button(tr("Zakończ", "Quit")) { NSApp.terminate(nil) }
         }
         .controlSize(.small)

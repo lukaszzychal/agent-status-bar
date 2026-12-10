@@ -6,6 +6,7 @@ import AgentStatusCore
 /// The author can also drag a card there (or pick "Put to sleep") and drag it back out.
 struct BoardView: View {
     @ObservedObject var store: StatusStore
+    var openHelp: () -> Void = {}
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -20,6 +21,10 @@ struct BoardView: View {
             ToolbarItem {
                 Text(store.lastRefresh.map { tr("Odświeżono o ", "Updated at ") + $0.formatted(date: .omitted, time: .standard) } ?? "")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            ToolbarItem {
+                Button(action: openHelp) { Image(systemName: "questionmark.circle") }
+                    .help(tr("Pomoc: co znaczą kolumny i jak przenosić karty", "Help: what the columns mean and how to move cards"))
             }
         }
     }

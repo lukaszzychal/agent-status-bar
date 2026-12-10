@@ -12,6 +12,7 @@ Aplikacja na pasek menu macOS, która pokazuje, co robią sesje Claude Code, wi�
   🟡 czeka na Twoją decyzję · 🔴 błąd · 🔵 w trakcie · 🟢 zrobione. Żółty kolor zmienisz w konfiguracji kluczem `needsInputColor`, np. `"#FF2D92"`.
 - **Okienko pod kropką**: aktywne sesje z nazwą, projektem, kontem i jednym zdaniem o tym, co zrobiły; kliknięcie wiersza pokazuje całość. Wyciszenie jednym kliknięciem: na 1/4/8/12 godzin albo do Twojego powrotu.
 - **Tablica** (osobne okno): kolumny *W trakcie / Czeka na Ciebie / Zrobione / Błąd / Uśpione*. Podagenci są w karcie swojej sesji, każdy z własną kropką. Zakończone sesje bez wiadomości przez `dormantAfterHours` (domyślnie 6 h) trafiają do *Uśpione*; wznowiona sesja wraca. Kartę czekającą lub z błędem możesz też sam przeciągnąć do *Uśpione* (albo prawy klik → *Uśpij*): przestaje się liczyć na pasku menu i nie wysyła przypomnień, dopóki sesja nie da znaku życia. Przeciągnięta z powrotem (albo *Wybudź*) wraca do swojej kolumny. Pozostałe kolumny pokazują prawdziwy stan, więc między nimi kart się nie przenosi.
+- **Pomoc** (*Pomoc* w okienku paska menu albo *?* na tablicy): co znaczy każda kolumna i jak przenosić karty, ze zrzutami ekranu i krótkim filmem, po polsku i angielsku.
 - **Powiadomienia**: banery macOS oraz powiadomienia na telefon przez [ntfy](https://ntfy.sh) dla „czeka” i „błąd” (opcjonalnie też „zrobione”). Sesja, która nadal czeka, przypomina się co 10 minut, a im dłużej czeka, tym rzadziej (×2 co godzinę, najrzadziej co godzinę).
 - **Bez godzin zegarowych**: przypomnienia zależą od Twojej aktywności (klawiatura lub mysz na Macu albo wiadomość do Claude z dowolnego urządzenia). Po 30 minutach bez aktywności „nie ma Cię”, a wtedy aplikacja może *powiadamiać* (na telefon) albo zachować *ciszę* (jedno podsumowanie po powrocie). Działa tak samo przy pracy zmianowej, w nocy i w dni wolne.
 - **Kilka kont Claude**: czyta każdy katalog `~/.claude*`; sesja widoczna z dwóch kont pojawia się raz, pod swoim prawdziwym tytułem.
@@ -96,7 +97,7 @@ scripts/build-app.sh
 open -n "build/Agent Status.app" --args --demo --demo-backdrop --open-board
 ```
 
-`--demo` pokazuje wymyślone sesje z historią, która dzieje się sama (po 12 s sesja zaczyna czekać, po 30 s dostaje odpowiedź, po 42 s inna kończy pracę). Na dwie minuty zastępuje działającą kopię, niczego nie zapisuje i nie wysyła powiadomień na telefon, chyba że dodasz `--demo-ntfy`. Inne flagi: `--demo-backdrop` (jednolite tło zamiast Twoich okien), `--open-popover`, `--open-settings`, `--open-board`, `--open-reminders`, `--demo-tour` (okienko, a po 21 s tablica). Dla wersji angielskiej dodaj `-AppleLanguages "(en)"`.
+`--demo` pokazuje wymyślone sesje z historią, która dzieje się sama (po 12 s sesja zaczyna czekać, po 30 s dostaje odpowiedź, po 42 s inna kończy pracę). Na dwie minuty zastępuje działającą kopię, niczego nie zapisuje i nie wysyła powiadomień na telefon, chyba że dodasz `--demo-ntfy`. Inne flagi: `--demo-backdrop` (jednolite tło zamiast Twoich okien), `--open-popover`, `--open-settings`, `--open-board`, `--open-reminders`, `--open-help`, `--demo-tour` (okienko, a po 21 s tablica). Dla wersji angielskiej dodaj `-AppleLanguages "(en)"`.
 
 ## Autor
 

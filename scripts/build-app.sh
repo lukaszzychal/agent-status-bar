@@ -9,6 +9,8 @@ swift build -c release --product AgentStatus
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/AgentStatus "$APP/Contents/MacOS/AgentStatus"
+# Screenshots and the video for the help window (captured from --demo, PL and EN).
+if [[ -d Resources/Help ]]; then cp -R Resources/Help "$APP/Contents/Resources/Help"; fi
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
