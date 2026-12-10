@@ -15,4 +15,4 @@ jobs:
       - name: Test
         run: swift test
       - name: Check the hook script
-        run: bash -n scripts/hooks/agent-status-hook.sh scripts/install-hooks.sh scripts/build-app.sh
+        run: bash -n scripts/hooks/agent-status-hook.sh scripts/install-hooks.sh scripts/build-app.sh scripts/package-release.sh install.sh
