@@ -99,4 +99,13 @@ final class UsageLimitTests: XCTestCase {
         XCTAssertEqual(watch.update([session("a", "konto2", .usageLimitOver(resetAt: reset), status: .done)]),
                        [.lifted(account: "konto2", sessions: 1)])
     }
+
+    func test_pausedAccountNames_countsEachAccountOnce() {
+        let reset = warsawTime(21)
+        let shared = AgentSession(id: "x", name: "x", project: "p", cwd: nil, accounts: ["konto1", "konto2"], kind: .background,
+                                  status: .running, summary: "", note: .usageLimit(resetsAt: reset), updatedAt: reset, subagents: [])
+        let sessions = [session("a", "konto2", .usageLimit(resetsAt: reset)), session("b", "konto2", .usageLimit(resetsAt: reset)),
+                        shared, session("c", "konto3", nil)]
+        XCTAssertEqual(UsageLimitWatch.pausedAccountNames(sessions), ["konto1", "konto2"])
+    }
 }

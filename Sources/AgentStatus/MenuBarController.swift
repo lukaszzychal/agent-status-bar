@@ -114,9 +114,12 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private func updateButton() {
         guard let button = item?.button else { return }
         let summary = store.summary
-        button.image = MenuBarBadge.image(summary)
+        button.image = MenuBarBadge.image(summary, limit: store.limitSign)
         button.title = ""
-        let label = MenuBarBadge.description(summary)
+        let paused = store.pausedAccounts.map {
+            tr("\($0.account): limit do \(clockTime($0.resetsAt))", "\($0.account): limit until \(clockTime($0.resetsAt))")
+        }
+        let label = MenuBarBadge.description(summary, paused: paused)
         button.toolTip = label
         button.setAccessibilityLabel(label)
     }

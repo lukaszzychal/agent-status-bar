@@ -59,6 +59,13 @@ final class StatusStore: ObservableObject {
     /// Sessions the author put to sleep, and ones paused by a usage limit, do not count in the menu bar.
     var summary: MenuBarSummary { MenuBarSummary(sessions.filter { !isSleptByHand($0) && !$0.isPausedByLimit }) }
 
+    /// The pause sign in the menu bar: counts paused accounts, but only when there is more than one account.
+    var limitSign: MenuBarBadge.LimitSign? {
+        let paused = UsageLimitWatch.pausedAccountNames(sessions).count
+        guard paused > 0 else { return nil }
+        return MenuBarBadge.LimitSign(count: config.accounts.count > 1 ? paused : nil)
+    }
+
     /// Accounts paused by their usage limit right now, for one line each instead of a card's worth of noise.
     var pausedAccounts: [(account: String, resetsAt: Date, sessions: Int)] {
         UsageLimitWatch.pausedAccounts(sessions).map { ($0.key, $0.value.resetsAt, $0.value.sessions) }.sorted { $0.account < $1.account }
