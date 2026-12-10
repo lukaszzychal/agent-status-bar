@@ -79,6 +79,11 @@ public struct UsageLimitWatch: Sendable {
         return events
     }
 
+    /// Single accounts paused right now. A session both accounts know names both; each is counted once.
+    public static func pausedAccountNames(_ sessions: [AgentSession]) -> Set<String> {
+        Set(sessions.filter(\.isPausedByLimit).flatMap(\.accounts))
+    }
+
     /// Accounts paused right now, with the latest reset among their sessions.
     public static func pausedAccounts(_ sessions: [AgentSession]) -> [String: (resetsAt: Date, sessions: Int)] {
         var result: [String: (resetsAt: Date, sessions: Int)] = [:]

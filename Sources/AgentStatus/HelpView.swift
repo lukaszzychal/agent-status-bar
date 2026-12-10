@@ -16,8 +16,8 @@ struct HelpView: View {
                     HStack(alignment: .top, spacing: 16) {
                         VStack(alignment: .leading, spacing: 10) {
                             HelpImage(name: "menubar", maxWidth: 120)
-                            paragraph(tr("Kropki z liczbami: żółta – sesje czekają na Ciebie, czerwona – błąd, niebieska – w trakcie. Bez liczby: nic nie wymaga uwagi.",
-                                         "Dots with numbers: yellow – sessions waiting for you, red – error, blue – in progress. No number: nothing needs you."))
+                            paragraph(tr("Kropki z liczbami: żółta – sesje czekają na Ciebie, czerwona – błąd, niebieska – w trakcie. Szara pauza – konto wykorzystało limit (przy kilku kontach z liczbą takich kont). Bez liczby: nic nie wymaga uwagi.",
+                                         "Dots with numbers: yellow – sessions waiting for you, red – error, blue – in progress. Grey pause sign – an account used up its limit (with several accounts, the number of such accounts). No number: nothing needs you."))
                             paragraph(tr("Kliknij ikonę, by zobaczyć listę sesji (obok). Prawy klik na sesji daje skróty: wznowienie, Terminal, Finder, uśpienie. Na dole: tablica, telefon i ustawienia, ta pomoc.",
                                          "Click the icon for the list of sessions (on the right). Right-click a session for shortcuts: resume, Terminal, Finder, put to sleep. At the bottom: the board, phone and settings, this help."))
                         }
@@ -61,8 +61,8 @@ struct HelpView: View {
                 }
 
                 section(tr("Limit konta", "Account usage limit")) {
-                    paragraph(tr("Gdy konto wykorzysta limit Claude (np. 5-godzinny), jego sesje stają do godziny odblokowania. Karty zostają w swoich kolumnach z dopiskiem „⏸ Limit konta, wstrzymane do 21:00”, nie trafiają do „Błąd” i nie liczą się na pasku menu. Nad tablicą i w okienku paska menu widać jedną linię na konto, np. „konto2: limit do 21:00”.",
-                                 "When an account uses up its Claude limit (e.g. the 5-hour one), its sessions stop until the reset. Cards stay in their columns with “⏸ Account limit, paused until 21:00”, do not go to “Error” and do not count in the menu bar. Above the board and in the menu bar panel there is one line per account, e.g. “konto2: limit until 21:00”."))
+                    paragraph(tr("Gdy konto wykorzysta limit Claude (np. 5-godzinny), jego sesje stają do godziny odblokowania. Karty zostają w swoich kolumnach z dopiskiem „⏸ Limit konta, wstrzymane do 21:00”, nie trafiają do „Błąd” i nie liczą się na pasku menu – tam pojawia się szara pauza (przy kilku kontach z liczbą zablokowanych kont). Nad tablicą i w okienku paska menu widać jedną linię na konto, np. „konto2: limit do 21:00”.",
+                                 "When an account uses up its Claude limit (e.g. the 5-hour one), its sessions stop until the reset. Cards stay in their columns with “⏸ Account limit, paused until 21:00”, do not go to “Error” and do not count in the menu bar – a grey pause sign shows there instead (with several accounts, with the number of paused accounts). Above the board and in the menu bar panel there is one line per account, e.g. “konto2: limit until 21:00”."))
                     paragraph(tr("Powiadomienia przychodzą dwa na konto: gdy limit zostaje osiągnięty i gdy minie. Claude sam nie wznowi sesji – po odblokowaniu karty mają dopisek „Limit minął… Wznów sesję” i trafiają do „Zrobione”.",
                                  "You get two notifications per account: when the limit is reached and when it is over. Claude does not resume sessions by itself – after the reset the cards say “The limit ended… Resume the session” and move to “Done”."))
                 }
