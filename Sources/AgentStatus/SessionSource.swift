@@ -30,7 +30,7 @@ struct ClaudeFilesSource: SessionSource {
     func read(now: Date) -> SessionReading {
         let snap = reader.read()
         let sessions = assembler.assemble(snap.accounts, hookEvents: snap.hookEvents, lastReplies: snap.lastReplies,
-                                          lastActivity: snap.lastActivity, titles: snap.titles, now: now)
+                                          usageLimits: snap.usageLimits, lastActivity: snap.lastActivity, titles: snap.titles, now: now)
         return SessionReading(sessions: sessions, lastPrompt: snap.lastPrompt, hookInstalled: hookInstalled())
     }
 

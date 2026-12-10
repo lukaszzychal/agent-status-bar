@@ -25,6 +25,12 @@ struct NtfyPublisher {
                 priority: 4, tags: ["bell"])
     }
 
+    /// Account-wide news, e.g. a usage limit reached or over.
+    func sendNotice(_ notice: LimitNotice) {
+        guard config.enabled, !config.topic.isEmpty else { return }
+        publish(title: notice.title, message: notice.body, priority: 3, tags: [notice.tag])
+    }
+
     func sendTest(completion: @escaping (Bool) -> Void) {
         publish(title: "Agent Status: test", message: tr("Powiadomienia z Maca działają.", "Notifications from the Mac work."), priority: 3,
                 tags: ["white_check_mark"], completion: completion)
@@ -109,6 +115,15 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate {
         center.add(UNNotificationRequest(identifier: "digest-\(Date().timeIntervalSince1970)", content: content, trigger: nil))
     }
 
+    func sendNotice(_ notice: LimitNotice) {
+        guard let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.body = notice.body
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: "limit-\(Date().timeIntervalSince1970)", content: content, trigger: nil))
+    }
+
     func send(_ change: StatusChange) {
         guard let center else { return }
         let content = UNMutableNotificationContent()
@@ -122,5 +137,29 @@ final class MacNotifier: NSObject, UNUserNotificationCenterDelegate {
         let request = UNNotificationRequest(identifier: "\(change.session.id)-\(change.to.rawValue)-\(Date().timeIntervalSince1970)",
                                             content: content, trigger: nil)
         center.add(request)
+    }
+}
+
+/// The words of a per-account usage-limit notice, shared by the Mac and the phone.
+struct LimitNotice {
+    let title: String
+    let body: String
+    /// ntfy tag (shown as an emoji).
+    let tag: String
+
+    init(_ event: UsageLimitEvent) {
+        switch event {
+        case .reached(let account, let resetsAt, let sessions):
+            title = tr("\(account): limit wykorzystany", "\(account): usage limit reached")
+            body = tr("Odblokuje się o \(clockTime(resetsAt)). Wstrzymane sesje: \(sessions).",
+                      "It resets at \(clockTime(resetsAt)). Paused sessions: \(sessions).")
+            tag = "pause_button"
+        case .lifted(let account, let sessions):
+            title = tr("\(account) znowu działa", "\(account) works again")
+            body = sessions > 0
+                ? tr("Limit minął. Sesje do wznowienia: \(sessions).", "The limit is over. Sessions to resume: \(sessions).")
+                : tr("Limit minął.", "The limit is over.")
+            tag = "arrow_forward"
+        }
     }
 }

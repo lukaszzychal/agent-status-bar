@@ -17,6 +17,7 @@ struct ClaudeFilesReader: Sendable {
         var hookEvents: [HookEventRecord]
         var lastReplies: [String: String]
         var lastActivity: [String: Date]
+        var usageLimits: [String: UsageLimitHit]
         var titles: [String: TranscriptTitles]
         /// Newest prompt the author sent to any session, from any device.
         var lastPrompt: Date?
@@ -33,6 +34,7 @@ struct ClaudeFilesReader: Sendable {
         var subagents: [String: [SubagentRecord]] = [:]
         var lastReplies: [String: String] = [:]
         var lastActivity: [String: Date] = [:]
+        var usageLimits: [String: UsageLimitHit] = [:]
         var titles: [String: TranscriptTitles] = [:]
         for id in ids {
             for dir in projectDirs {
@@ -43,13 +45,14 @@ struct ClaudeFilesReader: Sendable {
                 guard lastActivity[id] == nil, let tail = transcripts.tail(of: transcript) else { continue }
                 lastActivity[id] = tail.lastActivity
                 if let reply = tail.lastReply { lastReplies[id] = reply }
+                if let hit = tail.limitHit { usageLimits[id] = hit }
             }
         }
         snaps.append(AccountSnapshot(account: "Desktop", subagents: subagents, desktop: desktop))
         let hooks = readHookEvents()
         let lastPrompt = hooks.filter { $0.kind == .prompt }.compactMap(\.at).max().map { Date(timeIntervalSince1970: $0) }
         return Snapshot(accounts: snaps, hookEvents: hooks, lastReplies: lastReplies, lastActivity: lastActivity,
-                        titles: titles, lastPrompt: lastPrompt)
+                        usageLimits: usageLimits, titles: titles, lastPrompt: lastPrompt)
     }
 
     private func readAccount(_ account: AccountConfig) -> AccountSnapshot {
@@ -109,6 +112,8 @@ final class TranscriptCache: @unchecked Sendable {
     struct Tail {
         var lastActivity: Date?
         var lastReply: String?
+        /// Set when the newest message is Claude's usage-limit error: the session is paused, not finished.
+        var limitHit: UsageLimitHit?
     }
 
     private var cache: [String: (stamp: String, tail: Tail)] = [:]
@@ -134,19 +139,40 @@ final class TranscriptCache: @unchecked Sendable {
         guard let data = try? handle.readToEnd(), let text = String(data: data, encoding: .utf8) else { return result }
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        var limitChecked = false
         for line in text.split(separator: "\n").reversed() {
             guard line.contains("\"user\"") || line.contains("\"assistant\""),
                   let obj = try? JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any],
                   let type = obj["type"] as? String, type == "user" || type == "assistant" else { continue }
-            if result.lastActivity == nil, let ts = obj["timestamp"] as? String { result.lastActivity = iso.date(from: ts) }
+            if result.lastActivity == nil { result.lastActivity = (obj["timestamp"] as? String).flatMap(iso.date(from:)) }
+            // The newest message decides about the limit. A subagent's report, which Claude queues as a
+            // user message, resumes nothing, so the limit error before it still stands.
+            if !limitChecked, !Self.isTaskNotification(obj) {
+                limitChecked = true
+                if let ts = obj["timestamp"] as? String { result.limitHit = limitHit(obj, at: iso.date(from: ts)) }
+            }
             if result.lastReply == nil, type == "assistant",
                let content = (obj["message"] as? [String: Any])?["content"] as? [[String: Any]] {
                 let texts = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
                 result.lastReply = texts.last { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             }
-            if result.lastActivity != nil, result.lastReply != nil { break }
+            if result.lastActivity != nil, result.lastReply != nil, limitChecked { break }
         }
         return result
+    }
+
+    private static func isTaskNotification(_ obj: [String: Any]) -> Bool {
+        guard obj["type"] as? String == "user", let content = (obj["message"] as? [String: Any])?["content"] as? String
+        else { return false }
+        return content.hasPrefix("<task-notification>")
+    }
+
+    /// Claude Code writes the limit as a synthetic assistant message flagged as an API error.
+    private static func limitHit(_ obj: [String: Any], at date: Date?) -> UsageLimitHit? {
+        guard obj["isApiErrorMessage"] as? Bool == true, obj["error"] as? String == "rate_limit", let date,
+              let content = (obj["message"] as? [String: Any])?["content"] as? [[String: Any]] else { return nil }
+        let text = content.compactMap { $0["text"] as? String }.joined(separator: " ")
+        return UsageLimitHit(at: date, message: text)
     }
 }
 

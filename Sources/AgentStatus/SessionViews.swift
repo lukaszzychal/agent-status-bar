@@ -96,3 +96,21 @@ struct SubagentList: View {
         .overlay(alignment: .leading) { Rectangle().fill(.quaternary).frame(width: 1) }
     }
 }
+
+/// One line per account paused by its usage limit, e.g. "konto2: limit until 21:00 (3 sessions paused)".
+struct PausedAccountsNote: View {
+    @ObservedObject var store: StatusStore
+
+    var body: some View {
+        ForEach(store.pausedAccounts, id: \.account) { paused in
+            Label {
+                Text(tr("\(paused.account): limit do \(clockTime(paused.resetsAt)) (wstrzymane sesje: \(paused.sessions))",
+                        "\(paused.account): limit until \(clockTime(paused.resetsAt)) (paused sessions: \(paused.sessions))"))
+            } icon: {
+                Image(systemName: "pause.circle.fill")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+    }
+}

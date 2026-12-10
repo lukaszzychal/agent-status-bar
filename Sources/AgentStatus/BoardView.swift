@@ -9,23 +9,33 @@ struct BoardView: View {
     var openHelp: () -> Void = {}
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PausedAccountsNote(store: store)
+            columns
+        }
+        .padding(14)
+        .frame(minWidth: 1000, minHeight: 420)
+        .toolbar { toolbar }
+    }
+
+    private var columns: some View {
         HStack(alignment: .top, spacing: 12) {
             ForEach(BoardLane.allCases, id: \.self) { lane in
                 BoardColumn(lane: lane, title: title(lane), store: store)
                     .frame(maxWidth: lane == .dormant ? 260 : .infinity)
             }
         }
-        .padding(14)
-        .frame(minWidth: 1000, minHeight: 420)
-        .toolbar {
-            ToolbarItem {
-                Text(store.lastRefresh.map { tr("Odświeżono o ", "Updated at ") + $0.formatted(date: .omitted, time: .standard) } ?? "")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            ToolbarItem {
-                Button(action: openHelp) { Image(systemName: "questionmark.circle") }
-                    .help(tr("Pomoc: co znaczą kolumny i jak przenosić karty", "Help: what the columns mean and how to move cards"))
-            }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem {
+            Text(store.lastRefresh.map { tr("Odświeżono o ", "Updated at ") + $0.formatted(date: .omitted, time: .standard) } ?? "")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        ToolbarItem {
+            Button(action: openHelp) { Image(systemName: "questionmark.circle") }
+                .help(tr("Pomoc: co znaczą kolumny i jak przenosić karty", "Help: what the columns mean and how to move cards"))
         }
     }
 

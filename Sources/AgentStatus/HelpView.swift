@@ -60,6 +60,13 @@ struct HelpView: View {
                               "There are no other moves: columns show the real state, so e.g. “Error” → “Done” is refused and the card goes back. An “In progress” card cannot be put to sleep – the agent is working."))
                 }
 
+                section(tr("Limit konta", "Account usage limit")) {
+                    paragraph(tr("Gdy konto wykorzysta limit Claude (np. 5-godzinny), jego sesje stają do godziny odblokowania. Karty zostają w swoich kolumnach z dopiskiem „⏸ Limit konta, wstrzymane do 21:00”, nie trafiają do „Błąd” i nie liczą się na pasku menu. Nad tablicą i w okienku paska menu widać jedną linię na konto, np. „konto2: limit do 21:00”.",
+                                 "When an account uses up its Claude limit (e.g. the 5-hour one), its sessions stop until the reset. Cards stay in their columns with “⏸ Account limit, paused until 21:00”, do not go to “Error” and do not count in the menu bar. Above the board and in the menu bar panel there is one line per account, e.g. “konto2: limit until 21:00”."))
+                    paragraph(tr("Powiadomienia przychodzą dwa na konto: gdy limit zostaje osiągnięty i gdy minie. Claude sam nie wznowi sesji – po odblokowaniu karty mają dopisek „Limit minął… Wznów sesję” i trafiają do „Zrobione”.",
+                                 "You get two notifications per account: when the limit is reached and when it is over. Claude does not resume sessions by itself – after the reset the cards say “The limit ended… Resume the session” and move to “Done”."))
+                }
+
                 section(tr("Powiadomienia i wyciszanie", "Notifications and muting")) {
                     paragraph(tr("Powiadomienie przychodzi, gdy sesja zaczyna czekać, kończy się albo zgłasza błąd; opcjonalnie także na telefon (ntfy). „Wycisz” w okienku paska menu wstrzymuje je na kilka godzin lub do Twojego powrotu – potem dostajesz jedno podsumowanie. Odstępy przypomnień ustawisz w oknie „Przypomnienia”.",
                                  "You get a notification when a session starts waiting, finishes or fails; optionally on your phone too (ntfy). “Mute” in the menu bar panel pauses them for a few hours or until you are back – then you get one summary. Set reminder intervals in the “Reminders” window."))

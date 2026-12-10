@@ -22,6 +22,7 @@ final class StatusStore: ObservableObject {
     /// False in the demo: settings changed there are not written to config.json.
     private let savesConfig: Bool
     private var planner: AlertPlanner
+    private var limitWatch = UsageLimitWatch()
     private let ntfy: NtfyPublisher
     private let mac = MacNotifier()
     private let mutes = MuteSettings()
@@ -55,8 +56,13 @@ final class StatusStore: ObservableObject {
 
     // MARK: Sessions and lanes
 
-    /// Sessions the author put to sleep do not count in the menu bar.
-    var summary: MenuBarSummary { MenuBarSummary(sessions.filter { !isSleptByHand($0) }) }
+    /// Sessions the author put to sleep, and ones paused by a usage limit, do not count in the menu bar.
+    var summary: MenuBarSummary { MenuBarSummary(sessions.filter { !isSleptByHand($0) && !$0.isPausedByLimit }) }
+
+    /// Accounts paused by their usage limit right now, for one line each instead of a card's worth of noise.
+    var pausedAccounts: [(account: String, resetsAt: Date, sessions: Int)] {
+        UsageLimitWatch.pausedAccounts(sessions).map { ($0.key, $0.value.resetsAt, $0.value.sessions) }.sorted { $0.account < $1.account }
+    }
     var dormantAfter: TimeInterval { config.dormantAfter }
 
     func lane(of session: AgentSession) -> BoardLane {
@@ -123,8 +129,16 @@ final class StatusStore: ObservableObject {
         // The planner sees every session, so waking one by hand does not replay its old news;
         // what concerns a session the author put to sleep is just not sent.
         var plan = planner.plan(reading.sessions, presence: current, now: now)
-        plan.changes.removeAll { isSleptByHand($0.session) }
-        plan.digest.removeAll { isSleptByHand($0) }
+        // Limits are announced once per account (below), not once per session.
+        plan.changes.removeAll { isSleptByHand($0.session) || $0.session.isAffectedByLimit }
+        plan.digest.removeAll { isSleptByHand($0) || $0.isAffectedByLimit }
+        let limitEvents = limitWatch.update(reading.sessions)
+        if !planner.isQuiet(current, now: now) {
+            for event in limitEvents {
+                mac.sendNotice(LimitNotice(event))
+                ntfy.sendNotice(LimitNotice(event))
+            }
+        }
         for change in plan.changes {
             mac.send(change)
             ntfy.send(change)

@@ -75,4 +75,29 @@ final class TranscriptCacheTests: XCTestCase {
         XCTAssertEqual(tail?.lastReply, "Done: 3 files.")
         XCTAssertEqual(tail?.lastActivity, ISO8601DateFormatter().date(from: "2026-12-06T10:01:00Z"), "system lines are not activity")
     }
+
+    // MARK: usage limit
+
+    private let limitLine = #"{"type":"assistant","timestamp":"2026-12-10T16:12:00.000Z","isApiErrorMessage":true,"error":"rate_limit","message":{"role":"assistant","content":[{"type":"text","text":"You've hit your 5-hour limit · resets 9pm (Europe/Warsaw)"}]}}"# + "\n"
+    private let promptLine = #"{"type":"user","timestamp":"2026-12-10T20:05:00.000Z","message":{"role":"user","content":"go on"}}"# + "\n"
+
+    func test_limitError_asTheNewestMessage_isReported() throws {
+        try write(promptLine.replacingOccurrences(of: "20:05", with: "16:00") + limitLine)
+        let hit = TranscriptCache().tail(of: file)?.limitHit
+        XCTAssertEqual(hit?.message, "You've hit your 5-hour limit · resets 9pm (Europe/Warsaw)")
+        XCTAssertEqual(hit?.at, ISO8601DateFormatter().date(from: "2026-12-10T16:12:00Z"))
+    }
+
+    func test_limitError_followedByANewPrompt_isOver() throws {
+        try write(limitLine + promptLine)
+        XCTAssertNil(TranscriptCache().tail(of: file)?.limitHit, "the author resumed the session")
+    }
+
+    func test_subagentReportAfterTheLimit_doesNotEndIt() throws {
+        let report = #"{"type":"user","timestamp":"2026-12-10T16:20:00.000Z","message":{"role":"user","content":"<task-notification>\n<task-id>a1</task-id>"}}"# + "\n"
+        try write(limitLine + report)
+        let tail = TranscriptCache().tail(of: file)
+        XCTAssertNotNil(tail?.limitHit, "Claude queued the report but could not answer it")
+        XCTAssertEqual(tail?.lastActivity, ISO8601DateFormatter().date(from: "2026-12-10T16:20:00Z"))
+    }
 }

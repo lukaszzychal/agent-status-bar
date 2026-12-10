@@ -15,6 +15,7 @@ struct PopoverView: View {
         VStack(alignment: .leading, spacing: 10) {
             header
             presenceRow
+            PausedAccountsNote(store: store)
             if !store.hookInstalled {
                 Label {
                     Text(tr("Okienka z prośbą o zgodę nie są wykrywane. Uruchom scripts/install-hooks.sh.", "Permission prompts are not detected. Run scripts/install-hooks.sh."))
