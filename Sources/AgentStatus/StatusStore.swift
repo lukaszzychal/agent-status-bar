@@ -18,7 +18,7 @@ final class StatusStore: ObservableObject {
     @Published private(set) var placements: [String: ManualPlacement]
 
     private(set) var config: AppConfig
-    private let source: SessionSource
+    private let refresher: SessionRefresher
     /// False in the demo: settings changed there are not written to config.json.
     private let savesConfig: Bool
     private var planner: AlertPlanner
@@ -28,7 +28,6 @@ final class StatusStore: ObservableObject {
     private let mutes = MuteSettings()
     private let placementStore: BoardPlacements
     private var timer: Timer?
-    private let queue = DispatchQueue(label: "agent-status.read", qos: .utility)
 
     /// What a click on a macOS notification opens (the board).
     var onNotificationClick: (() -> Void)? {
@@ -38,7 +37,7 @@ final class StatusStore: ObservableObject {
 
     init(config: AppConfig, source: SessionSource, savesConfig: Bool = true) {
         self.config = config
-        self.source = source
+        refresher = SessionRefresher(source: source)
         self.savesConfig = savesConfig
         placementStore = BoardPlacements(defaults: savesConfig ? .standard : nil)
         placements = placementStore.load()
@@ -120,12 +119,7 @@ final class StatusStore: ObservableObject {
     var activeSessions: [AgentSession] { sessions.filter { lane(of: $0) != .dormant } }
 
     func refresh() {
-        let source = source
-        queue.async { [weak self] in
-            let now = Date()
-            let reading = source.read(now: now)
-            Task { @MainActor in self?.apply(reading, now: now) }
-        }
+        refresher.refresh { [weak self] reading, now in self?.apply(reading, now: now) }
     }
 
     private func apply(_ reading: SessionReading, now: Date) {
