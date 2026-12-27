@@ -8,7 +8,7 @@ Aplikacja na pasek menu macOS, która pokazuje, co robią sesje Claude Code, wi�
 
 ## Co robi
 
-- **Liczniki w pasku menu**: kolorowa kropka i liczba dla każdego stanu, który nie jest zerem, np. 🟡1 🔴1 🔵2; jedna kropka, gdy nic nie czeka i nic nie pracuje.
+- **Liczniki w pasku menu**: kolorowa kropka i liczba dla każdego stanu, który nie jest zerem, np. 🟡1 🔴1 🔵2; jedna kropka, gdy nic nie czeka i nic nie pracuje. Gdy na pasku brakuje miejsca, w ustawieniach przełączysz na kafelki z liczbami, same kolorowe liczby (`1 1 5` albo `1/1/5`), tylko najpilniejszy stan albo stany na przemian co 4 sekundy.
   🟡 czeka na Twoją decyzję · 🔴 błąd · 🔵 w trakcie · 🟢 zrobione. Żółty kolor zmienisz w konfiguracji kluczem `needsInputColor`, np. `"#FF2D92"`.
 - **Okienko pod kropką**: aktywne sesje z nazwą, projektem, kontem i jednym zdaniem o tym, co zrobiły; kliknięcie wiersza pokazuje całość. Wyciszenie jednym kliknięciem: na 1/4/8/12 godzin albo do Twojego powrotu.
 - **Tablica** (osobne okno): kolumny *W trakcie / Czeka na Ciebie / Zrobione / Błąd / Uśpione*. Podagenci są w karcie swojej sesji, każdy z własną kropką. Zakończone sesje bez wiadomości przez `dormantAfterHours` (domyślnie 6 h) trafiają do *Uśpione*; wznowiona sesja wraca. Kartę czekającą lub z błędem możesz też sam przeciągnąć do *Uśpione* (albo prawy klik → *Uśpij*): przestaje się liczyć na pasku menu i nie wysyła przypomnień, dopóki sesja nie da znaku życia. Przeciągnięta z powrotem (albo *Wybudź*) wraca do swojej kolumny. Pozostałe kolumny pokazują prawdziwy stan, więc między nimi kart się nie przenosi.

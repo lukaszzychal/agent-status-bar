@@ -20,6 +20,9 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private var reminderSettings: NSWindow?
     private var help: NSWindow?
     private var bag: Set<AnyCancellable> = []
+    /// Steps the `rotating` style through the groups; runs only while that style is chosen.
+    private var rotation: Timer?
+    private var rotationFrame = 0
 
     init(options: LaunchOptions) {
         self.options = options
@@ -50,6 +53,10 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         store.$sessions.combineLatest(store.$lastRefresh, store.$placements)
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.updateButton() }
+            .store(in: &bag)
+        store.$menuBarStyle
+            .receive(on: RunLoop.main)
+            .sink { [weak self] style in self?.styleChanged(style) }
             .store(in: &bag)
         updateButton()
         if options.demo {
@@ -114,7 +121,7 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
     private func updateButton() {
         guard let button = item?.button else { return }
         let summary = store.summary
-        button.image = MenuBarBadge.image(summary, limit: store.limitSign)
+        button.image = MenuBarBadge.image(summary, limit: store.limitSign, style: store.menuBarStyle, frame: rotationFrame)
         button.title = ""
         let paused = store.pausedAccounts.map {
             tr("\($0.account): limit do \(clockTime($0.resetsAt))", "\($0.account): limit until \(clockTime($0.resetsAt))")
@@ -122,6 +129,23 @@ final class MenuBarController: NSObject, NSApplicationDelegate {
         let label = MenuBarBadge.description(summary, paused: paused)
         button.toolTip = label
         button.setAccessibilityLabel(label)
+    }
+
+    private func styleChanged(_ style: MenuBarStyle) {
+        rotation?.invalidate()
+        rotation = nil
+        rotationFrame = 0
+        if style == .rotating {
+            rotation = Timer.scheduledTimer(withTimeInterval: MenuBarStyle.rotationInterval, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self else { return }
+                    self.rotationFrame &+= 1
+                    self.updateButton()
+                }
+            }
+        }
+        // @Published fires before the new value is stored, so draw on the next turn of the run loop.
+        DispatchQueue.main.async { [weak self] in self?.updateButton() }
     }
 
     @objc private func togglePopover() {

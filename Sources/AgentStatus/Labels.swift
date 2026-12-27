@@ -77,3 +77,18 @@ func relative(_ date: Date, to now: Date = Date()) -> String {
     f.unitsStyle = .short
     return f.localizedString(for: date, relativeTo: now)
 }
+
+extension MenuBarStyle {
+    var title: String {
+        switch self {
+        case .dots: return tr("Kropki z liczbami", "Dots with numbers")
+        case .pills: return tr("Kafelki z liczbami", "Number tiles")
+        case .numbersSpaced: return tr("Kolorowe liczby: 1 1 5", "Coloured numbers: 1 1 5")
+        case .numbersSlashed: return tr("Kolorowe liczby: 1/1/5", "Coloured numbers: 1/1/5")
+        case .mostUrgent: return tr("Tylko najpilniejsze", "Most urgent only")
+        case .rotating:
+            let seconds = Int(MenuBarStyle.rotationInterval)
+            return tr("Na przemian co \(seconds) s", "Alternating every \(seconds) s")
+        }
+    }
+}
