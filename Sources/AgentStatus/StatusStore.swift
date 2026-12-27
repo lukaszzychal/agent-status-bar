@@ -16,6 +16,11 @@ final class StatusStore: ObservableObject {
     @Published private(set) var presence = Presence()
     /// Cards the author moved by hand (to "dormant" or back out), by session id.
     @Published private(set) var placements: [String: ManualPlacement]
+    /// How the menu bar item shows the counts; kept in UserDefaults (not in the demo).
+    @Published var menuBarStyle: MenuBarStyle {
+        didSet { if savesConfig { UserDefaults.standard.set(menuBarStyle.rawValue, forKey: Self.menuBarStyleKey) } }
+    }
+    private static let menuBarStyleKey = "menuBarStyle"
 
     private(set) var config: AppConfig
     private let refresher: SessionRefresher
@@ -41,6 +46,7 @@ final class StatusStore: ObservableObject {
         self.savesConfig = savesConfig
         placementStore = BoardPlacements(defaults: savesConfig ? .standard : nil)
         placements = placementStore.load()
+        menuBarStyle = savesConfig ? UserDefaults.standard.string(forKey: Self.menuBarStyleKey).flatMap(MenuBarStyle.init) ?? .dots : .dots
         let schedule = config.reminders ?? ReminderSchedule()
         reminders = schedule
         planner = AlertPlanner(schedule: schedule)

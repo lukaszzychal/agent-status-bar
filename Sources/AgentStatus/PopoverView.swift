@@ -117,6 +117,10 @@ struct PopoverView: View {
                 if let result = store.phoneTestResult { Text(result).font(.caption).foregroundStyle(.secondary) }
             }
             Button(tr("Przypomnienia i nieobecność…", "Reminders and away…")) { openReminders() }.controlSize(.small)
+            Picker(tr("Wygląd na pasku", "Menu bar look"), selection: $store.menuBarStyle) {
+                ForEach(MenuBarStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .font(.caption).controlSize(.small).fixedSize()
             Toggle(tr("Uruchamiaj przy logowaniu", "Open at login"), isOn: Binding(get: { store.launchesAtLogin },
                                                               set: { store.setLaunchAtLogin($0) }))
                 .font(.caption).toggleStyle(.checkbox)

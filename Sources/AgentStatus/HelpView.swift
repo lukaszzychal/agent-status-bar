@@ -18,6 +18,8 @@ struct HelpView: View {
                             HelpImage(name: "menubar", maxWidth: 120)
                             paragraph(tr("Kropki z liczbami: żółta – sesje czekają na Ciebie, czerwona – błąd, niebieska – w trakcie. Szara pauza – konto wykorzystało limit (przy kilku kontach z liczbą takich kont). Bez liczby: nic nie wymaga uwagi.",
                                          "Dots with numbers: yellow – sessions waiting for you, red – error, blue – in progress. Grey pause sign – an account used up its limit (with several accounts, the number of such accounts). No number: nothing needs you."))
+                            paragraph(tr("Za dużo miejsca? W okienku kliknij „Telefon i ustawienia” i wybierz „Wygląd na pasku”: kafelki z liczbami, same kolorowe liczby (1 1 5 albo 1/1/5), tylko najpilniejszy stan albo stany na przemian co kilka sekund.",
+                                         "Too wide? In the panel click “Phone and settings” and pick “Menu bar look”: number tiles, coloured numbers only (1 1 5 or 1/1/5), the most urgent state only, or the states in turn every few seconds."))
                             paragraph(tr("Kliknij ikonę, by zobaczyć listę sesji (obok). Prawy klik na sesji daje skróty: wznowienie, Terminal, Finder, uśpienie. Na dole: tablica, telefon i ustawienia, ta pomoc.",
                                          "Click the icon for the list of sessions (on the right). Right-click a session for shortcuts: resume, Terminal, Finder, put to sleep. At the bottom: the board, phone and settings, this help."))
                         }
