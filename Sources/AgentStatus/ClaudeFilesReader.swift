@@ -124,7 +124,8 @@ final class TranscriptCache: @unchecked Sendable {
         let stamp = "\((attrs[.size] as? Int) ?? 0)-\((attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
         lock.lock(); defer { lock.unlock() }
         if let hit = cache[url.path], hit.stamp == stamp { return hit.tail }
-        let tail = Self.read(url)
+        // JSONSerialization hands back autoreleased objects; free them per file, not per refresh.
+        let tail = autoreleasepool { Self.read(url) }
         cache[url.path] = (stamp, tail)
         return tail
     }
@@ -191,16 +192,22 @@ final class TranscriptTitleCache: @unchecked Sendable {
         if size < offset { (offset, titles) = (0, TranscriptTitles()) }   // file was rewritten
         try? handle.seek(toOffset: offset)
         var pending = Data()
-        while let data = try? handle.read(upToCount: Self.chunk), !data.isEmpty {
-            pending.append(data)
-            // Only whole lines: an unfinished last line is read again next time.
-            guard let lastNewline = pending.lastIndex(of: 0x0A) else { continue }
-            let complete = pending[pending.startIndex...lastNewline]
-            for line in complete.split(separator: 0x0A) where Self.mayHoldTitle(line) {
-                titles.apply(line: String(decoding: line, as: UTF8.self))
+        var reading = true
+        while reading {
+            // Each chunk is bridged from an autoreleased NSData: without a pool per chunk the first pass
+            // over every transcript (gigabytes) kept all of them alive until the refresh ended.
+            autoreleasepool {
+                guard let data = try? handle.read(upToCount: Self.chunk), !data.isEmpty else { reading = false; return }
+                pending.append(data)
+                // Only whole lines: an unfinished last line is read again next time.
+                guard let lastNewline = pending.lastIndex(of: 0x0A) else { return }
+                let complete = pending[pending.startIndex...lastNewline]
+                for line in complete.split(separator: 0x0A) where Self.mayHoldTitle(line) {
+                    titles.apply(line: String(decoding: line, as: UTF8.self))
+                }
+                offset += UInt64(complete.count)
+                pending = Data(pending[(lastNewline + 1)...])
             }
-            offset += UInt64(complete.count)
-            pending = Data(pending[(lastNewline + 1)...])
         }
         cache[url.path] = (offset, titles)
         return titles == TranscriptTitles() ? nil : titles
