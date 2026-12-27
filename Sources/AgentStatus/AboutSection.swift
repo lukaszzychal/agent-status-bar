@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 /// Who made the app and where to find more (shown in the popover's settings panel).
 enum Author {
@@ -19,12 +20,30 @@ struct AboutSection: View {
             Text("Agent Status \(version)").font(.caption.weight(.semibold))
             Text(tr("Autor: \(Author.name)", "Author: \(Author.name)")).font(.caption)
             HStack(spacing: 10) {
-                Link(tr("Strona autora", "Website"), destination: Author.website)
-                Link("LinkedIn", destination: Author.linkedIn)
-                Link(tr("Kod", "Code"), destination: Author.repository)
-                Link(tr("Licencja GPL-3.0", "GPL-3.0 licence"), destination: Author.license)
+                AuthorLink(title: tr("Strona autora", "Website"), destination: Author.website)
+                AuthorLink(title: "LinkedIn", destination: Author.linkedIn)
+                AuthorLink(title: tr("Kod", "Code"), destination: Author.repository)
+                AuthorLink(title: tr("Licencja GPL-3.0", "GPL-3.0 licence"), destination: Author.license)
             }
             .font(.caption)
         }
+    }
+}
+
+/// The accent blue is hard to read on the popover's grey glass, so links use the text colour and an
+/// underline instead; the pointing hand shows they can be clicked.
+private struct AuthorLink: View {
+    let title: String
+    let destination: URL
+
+    var body: some View {
+        // A plain button, because Link always paints its label in the accent colour.
+        Button { NSWorkspace.shared.open(destination) } label: {
+            Text(title).underline().foregroundStyle(.primary)
+        }
+        .buttonStyle(.plain)
+        .help(destination.absoluteString)
+        .accessibilityAddTraits(.isLink)
+        .onHover { inside in (inside ? NSCursor.pointingHand : NSCursor.arrow).set() }
     }
 }
