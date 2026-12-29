@@ -36,10 +36,18 @@ struct ClaudeFilesReader: Sendable {
         var lastActivity: [String: Date] = [:]
         var usageLimits: [String: UsageLimitHit] = [:]
         var titles: [String: TranscriptTitles] = [:]
+        // List each project folder once: probing every session in every folder cost thousands of
+        // system calls every few seconds, while a session's files sit in one folder only.
+        let entries = projectDirs.map { dir in
+            (dir, Set((try? fm.contentsOfDirectory(atPath: dir.path)) ?? []))
+        }
         for id in ids {
-            for dir in projectDirs {
-                let subDir = dir.appendingPathComponent(id).appendingPathComponent("subagents")
-                if fm.fileExists(atPath: subDir.path) { subagents[id, default: []] += readSubagents(subDir) }
+            for (dir, names) in entries {
+                if names.contains(id) {
+                    let subDir = dir.appendingPathComponent(id).appendingPathComponent("subagents")
+                    if fm.fileExists(atPath: subDir.path) { subagents[id, default: []] += readSubagents(subDir) }
+                }
+                guard names.contains(id + ".jsonl") else { continue }
                 let transcript = dir.appendingPathComponent(id + ".jsonl")
                 if titles[id] == nil, let found = self.titles.titles(of: transcript) { titles[id] = found }
                 guard lastActivity[id] == nil, let tail = transcripts.tail(of: transcript) else { continue }
